@@ -2,8 +2,9 @@
 <html lang="en" class="dark" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<!-- Strict CSP: only our own files, no inline script or style, no plugins, no <base>. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; img-src 'self'">
+<!-- Strict CSP: only our own files, no inline script or style, no plugins, no <base>. The one
+     outside host is OpenStreetMap's tile server, used only when the map_tiles setting is on. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; img-src 'self' https://tile.openstreetmap.org">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
@@ -23,6 +24,8 @@
 </header>
 <main id="view" class="content" tabindex="-1"></main>
 <noscript><p class="pad">This page needs JavaScript.</p></noscript>
+<script src="js/census.js"></script>
+<script src="js/map.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
