@@ -25,8 +25,9 @@ TRAIL_TYPES_DEFAULT = ("Repeater", "Room Server")       # R9
 COMPANION_TRAIL_DAYS = 7
 TOKEN_FILE = "openhop_token"                              # R2, mode 0600
 TOKEN_NAME_PREFIX = "Mesh Lens plugin (meshlens)"         # R11
-ALLOWED_GET_PATHS = ("/api/adverts_by_contact_type",      # R3
-                     "/api/adverts_count_by_contact_type", "/api/stats")
+ALLOWED_GET_PATHS = ("/api/adverts_by_contact_type",      # R3, plus L9
+                     "/api/adverts_count_by_contact_type", "/api/stats",
+                     "/api/filtered_packets", "/api/packet_by_hash", "/api/neighbor_scopes")
 HTTP_TIMEOUT_S, HTTP_MAX_BYTES = 10.0, 8 * 1024 * 1024    # R5
 POLL_HOURS = 720                                          # adverts heard in the last 30 days
 NAME_MAX = 32                                             # R7
@@ -67,3 +68,15 @@ SAMPLES_PER_POLL = 20                                          # L7
 MASK_LEN = 16                                                  # L2
 CHANNEL_LIST_MAX, CHANNEL_DAYS_RUNTIME = 256, 30
 SEEN_KEEP_DAYS = 31
+
+# ---- Channels and Regions: service internals (not in the page contract) ----
+PACKETS_LIMIT_MAX = 1000                  # L9: filtered_packets limit
+PACKET_TYPES_ALLOWED = (PAYLOAD_ADVERT, PAYLOAD_GRP_TXT)   # L9: the only `type` values sent
+POLL_BACKFILL_S = 86400.0                 # the first poll (or one after a long gap) reads 24 h
+POLL_PAGES_MAX = 20                       # pages of 1000 per type per poll
+POLL_FALLBACK_S = 600.0                   # when 24 h is more than POLL_PAGES_MAX pages
+PAYLOAD_HEX_MAX = 2 * 255                 # a MeshCore payload is < 256 bytes
+RAW_PACKET_HEX_MAX = 2 * 512
+NEIGHBOURS_MAX = 2000                     # neighbour_scopes rows read per poll
+CURSOR_HASHES_MAX = 2000                  # packet hashes kept for the 1 s cursor overlap
+REGION_DAYS_KEEP, SCOPED_DAYS_KEEP, CHANNEL_DAYS_KEEP = 400, 400, 400

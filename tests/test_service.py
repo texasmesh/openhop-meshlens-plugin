@@ -249,7 +249,8 @@ async def test_connect_tests_the_token_then_stores_it(openhop, openhop_http):
     assert service._poll_requested  # an immediate poll follows
 
     await service.poll()
-    assert set(openhop_http.paths()[1:]) == {"/api/adverts_by_contact_type"}
+    assert set(openhop_http.paths()[1:]) == {"/api/adverts_by_contact_type",
+                                             "/api/filtered_packets", "/api/neighbor_scopes"}
     assert all(r["headers"]["x-api-key"] == TOKEN for r in openhop_http.requests)
 
 
@@ -354,7 +355,8 @@ async def test_polling_fills_runtime(openhop, openhop_http):
     service = await connected(openhop, openhop_http)
     await service.poll()
     queries = sorted((r["query"]["contact_type"][0], r["query"]["hours"][0])
-                     for r in openhop_http.requests)
+                     for r in openhop_http.requests
+                     if r["path"] == "/api/adverts_by_contact_type")
     assert queries == sorted((t, str(C.POLL_HOURS)) for t in C.CONTACT_TYPES)
 
     rt = runtime(openhop)

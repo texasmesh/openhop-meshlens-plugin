@@ -539,4 +539,68 @@ def test_no_token_in_logs_during_failures(server, monkeypatch, caplog):
 
 def test_allowed_paths_constant_is_get_only_data():
     assert set(ALLOWED_GET_PATHS) == {"/api/adverts_by_contact_type",
-                                      "/api/adverts_count_by_contact_type", "/api/stats"}
+                                      "/api/adverts_count_by_contact_type", "/api/stats",
+                                      "/api/filtered_packets", "/api/packet_by_hash",
+                                      "/api/neighbor_scopes"}  # L9
+
+
+# ---------------------------------------------------------------------- L9: exact shapes
+
+@pytest.mark.parametrize("params", [
+    {},                                                   # type and limit are required
+    {"type": 5},
+    {"limit": 10},
+    {"type": 3, "limit": 10}, {"type": 6, "limit": 10}, {"type": True, "limit": 10},
+    {"type": "5", "limit": 10}, {"type": 5.0, "limit": 10},
+    {"type": 5, "limit": 0}, {"type": 5, "limit": 1001}, {"type": 5, "limit": True},
+    {"type": 5, "limit": 10, "start_timestamp": float("nan")},
+    {"type": 5, "limit": 10, "start_timestamp": float("inf")},
+    {"type": 5, "limit": 10, "start_timestamp": -1.0},
+    {"type": 5, "limit": 10, "end_timestamp": "1"},
+    {"type": 5, "limit": 10, "route": 4}, {"type": 5, "limit": 10, "route": -1},
+    {"type": 5, "limit": 10, "offset": 0},                # not in the allowlist
+    {"type": 5, "limit": 10, "packet_hash": "0" * 16},
+])
+def test_l9_filtered_packets_params_are_exact(server, params):
+    with pytest.raises(OpenHopError, match="bad query parameter"):
+        _client(server).get("/api/filtered_packets", **params)
+    assert server.requests == []
+
+
+@pytest.mark.parametrize("params", [
+    {}, {"packet_hash": "0" * 15}, {"packet_hash": "0" * 17}, {"packet_hash": "g" * 16},
+    {"packet_hash": "0123456789abcdeF"[:-1] + "０"}, {"packet_hash": 12},
+    {"packet_hash": "0" * 16, "type": 5}, {"hash": "0" * 16},
+])
+def test_l9_packet_by_hash_takes_one_16_hex_hash(server, params):
+    with pytest.raises(OpenHopError, match="bad query parameter"):
+        _client(server).get("/api/packet_by_hash", **params)
+    assert server.requests == []
+
+
+def test_l9_neighbor_scopes_takes_no_params_and_keeps_served(server):
+    with pytest.raises(OpenHopError, match="bad query parameter"):
+        _client(server).get("/api/neighbor_scopes", limit=1)
+    server.json("/api/neighbor_scopes", {"success": True, "data": {"ab": {"scopes": "#x"}},
+                                         "count": 1, "served": {"scopes": "*,#x"}})
+    assert _client(server).neighbor_scopes() == {"scopes": {"ab": {"scopes": "#x"}},
+                                                 "served": "*,#x"}
+    assert server.requests[0]["path"] == "/api/neighbor_scopes"
+
+
+def test_l9_allowed_requests_are_encoded_exactly(server):
+    server.json("/api/filtered_packets", {"success": True, "data": [{"a": 1}, "x"]})
+    server.json("/api/packet_by_hash", {"success": True, "data": {"type": 5}})
+    client = _client(server)
+    assert client.packets(4, 1797030900.25, 1000, end_ts=1797030901, route=0) == [{"a": 1}]
+    assert client.packet_by_hash("0123456789ABCDEF") == {"type": 5}  # openHop's own case
+    assert [r["path"] for r in server.requests] == [
+        "/api/filtered_packets?type=4&limit=1000&start_timestamp=1797030900.25"
+        "&end_timestamp=1797030901.0&route=0",
+        "/api/packet_by_hash?packet_hash=0123456789ABCDEF"]
+
+
+def test_l9_packet_not_found_is_its_own_error(server):
+    server.json("/api/packet_by_hash", {"success": False, "error": "Packet not found"})
+    with pytest.raises(openhop.OpenHopReportedError, match="openHop reported an error"):
+        _client(server).packet_by_hash("0" * 16)

@@ -8,6 +8,10 @@ The token it carries is administrator-equivalent, so the client is deliberately 
   error), one deadline of HTTP_TIMEOUT_S covers connect, headers and body, and the body is
   capped at HTTP_MAX_BYTES.
 - R3: GET only, only to ALLOWED_GET_PATHS; the token is sent only as ``X-API-Key``.
+- L9 (Revision 3): every path has an exact parameter schema (_PARAM_SPECS). In particular
+  /api/filtered_packets always carries ``type`` 4 or 5 and a ``limit`` of 1-1000, with
+  optional float timestamps and ``route``; /api/packet_by_hash takes one 16-hex
+  ``packet_hash`` and nothing else; /api/neighbor_scopes takes no parameters.
 - R4: errors are short strings built from status codes and fixed phrases ("HTTP 401",
   "connection failed"), never from exception text, headers or the token. They are raised
   with no ``__context__``/``__cause__`` and from a frame that holds no headers, and the
@@ -21,6 +25,7 @@ import functools
 import http.client
 import ipaddress
 import json
+import math
 import re
 import socket
 import threading
@@ -36,6 +41,9 @@ from .constants import (
     CONTACT_TYPES,
     HTTP_MAX_BYTES,
     HTTP_TIMEOUT_S,
+    PACKET_HASH_RE,
+    PACKET_TYPES_ALLOWED,
+    PACKETS_LIMIT_MAX,
 )
 from .token import validate_token
 
@@ -47,6 +55,9 @@ Opener = Callable[..., Any]
 USER_AGENT = f"meshlens/{__version__}"
 _CHUNK = 64 * 1024
 _STATS_PATH = "/api/stats"
+FILTERED_PACKETS_PATH = "/api/filtered_packets"
+PACKET_BY_HASH_PATH = "/api/packet_by_hash"
+NEIGHBOR_SCOPES_PATH = "/api/neighbor_scopes"
 _LOOPBACK_HOSTS = {"127.0.0.1": ("127.0.0.1",), "::1": ("::1",),
                    "localhost": ("127.0.0.1", "::1")}
 _PORT_RE = re.compile(r"[0-9]{1,5}")
@@ -62,6 +73,11 @@ class OpenHopError(Exception):
 
 class OpenHopAuthError(OpenHopError):
     """openHop answered 401 or 403: the token was rejected (the service sets "rejected")."""
+
+
+class OpenHopReportedError(OpenHopError):
+    """openHop answered ``{"success": false}`` (for /api/packet_by_hash: "Packet not found").
+    The connection and the token are fine; only this one request had no answer."""
 
 
 # --- R5: openhop_url -----------------------------------------------------------------
@@ -286,7 +302,7 @@ class OpenHopClient:
         if type(path) is not str or path not in ALLOWED_GET_PATHS:
             raise OpenHopError("path not allowed")  # R3: a programming error
         url = self.base_url + path
-        query = _encode_params(params)
+        query = _encode_params(_check_params(path, params))
         if query:
             url += "?" + query
         result = self._fetch(url)
@@ -316,6 +332,38 @@ class OpenHopClient:
         if not isinstance(data, dict):
             raise OpenHopError("unexpected response")
         return data
+
+    def packets(self, packet_type: int, since_ts: float, limit: int,
+                end_ts: Optional[float] = None, route: Optional[int] = None) -> list[dict]:
+        """openHop's packet rows of ``packet_type`` (4 or 5) with ``since_ts <= timestamp
+        <= end_ts``, newest first, at most ``limit`` (1-1000). Non-dict rows are dropped."""
+        params: dict[str, Any] = {"type": packet_type, "start_timestamp": since_ts}
+        if end_ts is not None:
+            params["end_timestamp"] = end_ts
+        if route is not None:
+            params["route"] = route
+        params["limit"] = limit
+        data = self.get(FILTERED_PACKETS_PATH, **params)
+        if not isinstance(data, list):
+            raise OpenHopError("unexpected response")
+        return [row for row in data if isinstance(row, dict)]
+
+    def group_text_packets(self, since_ts: float, limit: int,
+                           end_ts: Optional[float] = None) -> list[dict]:
+        """GRP_TXT rows: the method meshkit's ``iter_group_text`` pages with."""
+        return self.packets(5, since_ts, limit, end_ts=end_ts)
+
+    def packet_by_hash(self, packet_hash: str) -> dict:
+        """One packet row (with ``raw_packet``). OpenHopReportedError when openHop has none."""
+        data = self.get(PACKET_BY_HASH_PATH, packet_hash=packet_hash)
+        if not isinstance(data, dict):
+            raise OpenHopError("unexpected response")
+        return data
+
+    def neighbor_scopes(self) -> dict:
+        """``{"scopes": {pubkey: {scopes, responded_at, status, queried_at}}, "served": str}``
+        from openHop's ``{data, served: {scopes}}``. Shapes are not checked here."""
+        return self.get(NEIGHBOR_SCOPES_PATH)
 
     # ---------------------------------------------------------------- transport
 
@@ -351,14 +399,86 @@ class OpenHopClient:
             return OpenHopError("invalid JSON")
 
 
+def _contact_type(v: Any) -> Any:
+    return v if type(v) is str and v in CONTACT_TYPES else _BAD
+
+
+def _positive_int(v: Any) -> Any:
+    return v if type(v) is int and v >= 1 else _BAD
+
+
+def _packet_type(v: Any) -> Any:
+    return v if type(v) is int and v in PACKET_TYPES_ALLOWED else _BAD
+
+
+def _packets_limit(v: Any) -> Any:
+    return v if type(v) is int and 1 <= v <= PACKETS_LIMIT_MAX else _BAD
+
+
+def _route(v: Any) -> Any:
+    return v if type(v) is int and 0 <= v <= 3 else _BAD
+
+
+def _float_ts(v: Any) -> Any:
+    if type(v) not in (int, float) or not math.isfinite(v) or v < 0:
+        return _BAD
+    return float(v)
+
+
+def _packet_hash(v: Any) -> Any:
+    """openHop stores packet hashes as UPPERCASE hex and matches them exactly, so the case
+    the caller got from openHop is kept; only 16 ASCII hex digits pass (L7)."""
+    if type(v) is str and v.isascii() and PACKET_HASH_RE.fullmatch(v.lower()):
+        return v
+    return _BAD
+
+
+_BAD = object()
+# path -> {param: (required, check)}; a check returns the value to send or _BAD.
+_PARAM_SPECS: dict[str, dict[str, tuple[bool, Callable[[Any], Any]]]] = {
+    _STATS_PATH: {},
+    "/api/adverts_by_contact_type": {"contact_type": (True, _contact_type),
+                                     "hours": (False, _positive_int)},
+    "/api/adverts_count_by_contact_type": {"contact_type": (True, _contact_type),
+                                           "hours": (False, _positive_int)},
+    FILTERED_PACKETS_PATH: {"type": (True, _packet_type), "limit": (True, _packets_limit),
+                            "start_timestamp": (False, _float_ts),
+                            "end_timestamp": (False, _float_ts), "route": (False, _route)},
+    PACKET_BY_HASH_PATH: {"packet_hash": (True, _packet_hash)},
+    NEIGHBOR_SCOPES_PATH: {},
+}
+
+
+def _check_params(path: str, params: dict[str, Any]) -> dict[str, Any]:
+    """The parameters to send for ``path``, or OpenHopError("bad query parameter"): an
+    unknown or missing name, or a value its check refuses (L9)."""
+    spec = _PARAM_SPECS.get(path)
+    if spec is None or set(params) - set(spec):
+        raise OpenHopError("bad query parameter")
+    out = {}
+    for name, (required, check) in spec.items():
+        if name not in params:
+            if required:
+                raise OpenHopError("bad query parameter")
+            continue
+        value = check(params[name])
+        if value is _BAD:
+            raise OpenHopError("bad query parameter")
+        out[name] = value
+    return out
+
+
 def _encode_params(params: dict[str, Any]) -> str:
-    """Query parameters: lowercase names, values int (not bool) or short printable str."""
+    """Query parameters: lowercase names, values int (not bool), finite float (as its repr,
+    which round-trips exactly) or short printable str."""
     pairs = []
     for key, value in params.items():
         if not _PARAM_KEY_RE.fullmatch(key):
             raise OpenHopError("bad query parameter")
         if type(value) is int:
             value = str(value)
+        elif type(value) is float and math.isfinite(value):
+            value = repr(value)
         elif (type(value) is not str or len(value) > _PARAM_VALUE_MAX
               or not value.isprintable()):
             raise OpenHopError("bad query parameter")
@@ -439,10 +559,15 @@ def _unwrap(path: str, payload: Any) -> Any:
         return OpenHopError("unexpected response")
     if "success" in payload:
         if payload["success"] is True and "data" in payload:
+            if path == NEIGHBOR_SCOPES_PATH:  # this node's own scopes sit beside the data
+                served = payload.get("served")
+                served = served.get("scopes") if isinstance(served, dict) else None
+                return {"scopes": payload["data"],
+                        "served": served if isinstance(served, str) else ""}
             return payload["data"]
         if payload["success"] is False:
             # openHop's own "error" text is not passed on: it can echo request details.
-            return OpenHopError("openHop reported an error")
+            return OpenHopReportedError("openHop reported an error")
         return OpenHopError("unexpected response")
     if path == _STATS_PATH:
         if "error" in payload:
