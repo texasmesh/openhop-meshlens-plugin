@@ -512,7 +512,7 @@ function popCard(n, of) {
     trailUi = [btn('trail', t && t.state === 'loading' ? 'Loading trail…' : 'Show trail', null, () => loadTrail(n.pubkey), t && t.state === 'loading' || !running()),
       t && t.state === 'error' && h('p', { class: 'err pop-wide', role: 'alert', text: 'Couldn’t load the trail: ' + t.error })];
   }
-  // The map payload (DESIGN.md) has no first_seen or advert_count; the rows appear if the service ever sends them.
+  // first_seen and advert_count come from the service's map payload (DESIGN.md).
   const first = n.first_seen_ours || n.first_seen;
   return [of > 1 && h('button', { type: 'button', class: 'pop-back', 'data-fk': 'pback', text: '‹ All ' + of + ' nodes here',
     on: { click: () => openPop(mapSt.pop.keys, null, els.mapPop.contains(document.activeElement)) } }),

@@ -182,7 +182,7 @@ in favour of openHop's documented API.)
   "census": {"days": [{"day": "YYYY-MM-DD", "Repeater": 0, "Chat Node": 0, "Room Server": 0, "Sensor": 0}]},
   "collisions": {"1": [{"prefix": "a3", "nodes": [{"pubkey","name","last_seen","active"}]}],
                  "2": [], "3": []},
-  "map": {"nodes": [{"pubkey","name","type","lat","lon","last_seen","has_trail"}]},
+  "map": {"nodes": [{"pubkey","name","type","lat","lon","last_seen","first_seen","advert_count","has_trail"}]},
   "settings": {"map_tiles": false, "companion_trails": false},
   "mailbox": {"processed": [], "results": {}}
 }

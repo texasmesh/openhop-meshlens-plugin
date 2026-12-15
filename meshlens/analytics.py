@@ -127,6 +127,8 @@ def map_nodes(nodes, now: float, trail_pubkeys) -> list:
     sel.sort(key=lambda n: (-n["last_seen"], n["pubkey"]))
     return [{"pubkey": n["pubkey"], "name": n["name"], "type": n["type"],
              "lat": n["lat"], "lon": n["lon"], "last_seen": n["last_seen"],
+             "first_seen": effective_first_seen(n) or None,
+             "advert_count": n.get("advert_count"),
              "has_trail": n["pubkey"] in trail_pubkeys} for n in sel[:MAP_NODES_MAX]]
 
 

@@ -125,7 +125,8 @@ def test_map_nodes():
     out = an.map_nodes(nodes, NOW, {pk("aa", 4)})
     assert [m["pubkey"] for m in out] == [pk("aa", 1), pk("aa", 4)]
     assert [m["has_trail"] for m in out] == [False, True]
-    assert set(out[0]) == {"pubkey", "name", "type", "lat", "lon", "last_seen", "has_trail"}
+    assert set(out[0]) == {"pubkey", "name", "type", "lat", "lon", "last_seen", "first_seen",
+                           "advert_count", "has_trail"}
 
 
 def test_map_cap_keeps_newest():
