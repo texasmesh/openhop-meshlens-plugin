@@ -37,7 +37,7 @@ url = "https://www.openstreetmap.org/copyright"
 [[egress]]
 to = "openHop on this repeater (127.0.0.1:8000 by default; loopback only)"
 what = "GET /api/adverts_by_contact_type (the last 30 days, one request per node type), /api/stats, /api/filtered_packets (advert and group-text packets only), /api/neighbor_scopes, and /api/packet_by_hash for up to 20 region-coded packets per poll, with the API token in X-API-Key and User-Agent meshlens/<version>. Message text is decrypted in memory only to confirm a channel name and is never kept. Stays on this machine."
-when = "Every poll_minutes (default 5) while connected, on Refresh (at most every 30 seconds), once to test a new token, and at most hourly a backward scan of up to 20 pages of the last 31 days when new channel names need checking"
+when = "Every poll_minutes (default 5) while connected, on Refresh (at most every 30 seconds), once to test a new token, at most hourly a backward scan of up to 20 pages of the last 31 days when new channel names need checking, and once at start-up a backward read of up to 20 pages of the last 7 days of group-text packets, whose payloads are kept in memory only to test channel names"
 
 [[egress]]
 to = "openHop's plugin manager on this repeater (local socket plugin-manager.sock)"
@@ -75,6 +75,20 @@ kind = "data"
 license = "MIT"
 url = "https://github.com/zfouts/openhop-meshlens-plugin/blob/main/meshlens/data/channel_names.txt"
 notes = "meshlens/data/channel_names.txt and the table made from it (channel_table.json): about 7,300 hashtag channel names Mesh Lens tries against the channel hashes it hears. Written for this project (mesh, radio, community, emergency and ham terms, US states and postal codes, common words, in common casings); not copied from any other project's list. City names and their ranking are US Census Bureau population facts (public domain). Part of this project, under its license."
+
+[[bundled]]
+name = "Mesh Lens compound-name tokens"
+kind = "data"
+license = "MIT"
+url = "https://github.com/zfouts/openhop-meshlens-plugin/blob/main/meshlens/data/tokens.txt"
+notes = "meshlens/data/tokens.txt: place abbreviations, US postal state codes and mesh words that Mesh Lens combines into compound channel names. Written for this project; not copied from any other project's list. Part of this project, under its license."
+
+[[bundled]]
+name = "Dictionary (Webster's Second International, 1934)"
+kind = "data"
+license = "public domain"
+url = "https://github.com/zfouts/openhop-meshlens-plugin/blob/main/docs/ATTRIBUTION.md#dictionary"
+notes = "meshlens/data/words.txt.gz, about 234,000 words Mesh Lens tries as channel names. Derived at build time from the web2 word list of Webster's Second International Dictionary (1934; its README says the copyright has lapsed) and the BSD propernames list of common given names, both from /usr/share/dict on macOS. Only the derived, lowercased and hash-filed file ships."
 
 [[acknowledgements]]
 text = "The MeshCore protocol (MIT), whose adverts, node types and hop hashes Mesh Lens reads."

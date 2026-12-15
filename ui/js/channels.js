@@ -11,7 +11,7 @@ const CH_HASH = /^[0-9a-f]{2}$/;
 const chShow = () => (window.innerWidth <= 640 ? 8 : 25);   // rows before "Show all"; cards are tall
 const SPARK_DAYS = 30;
 const CH_STATE = { confirmed: ['ok', 'Confirmed'], candidate: ['warn', 'Candidate'], unnamed: ['', 'Unnamed'] };
-const CH_SOURCE = { builtin: 'Built-in', operator: 'Added by you', tag: 'Found in chat', list: 'Name list', region: 'From a region name', search: 'Short-name search' };
+const CH_SOURCE = { builtin: 'Built-in', operator: 'Added by you', tag: 'Found in chat', list: 'Name list', region: 'From a region name', search: 'Short-name search', dictionary: 'Dictionary', compound: 'Combined words' };
 
 /* Discovery status: why names appear, and how far the short-name search has got. Every part is
  * optional, so an older service that sends neither shows nothing. The bar is SVG built from numbers. */
@@ -24,7 +24,7 @@ function discovery(d) {
     const done = s.state === 'done', run = s.state === 'running';
     const text = done ? 'Short-name search finished, found ' + fmtN(s.found) + '.'
       : !run ? 'Short-name search has not started yet.'
-        : s.length === 5 ? 'Short-name search: all names up to 4 characters checked; now 5 characters, ' + pctText + ' done' + (s.found ? ', found ' + fmtN(s.found) + ' so far.' : '.')
+        : s.length > 4 ? 'Short-name search: all names up to ' + (s.length - 1) + ' characters checked; now ' + s.length + ' characters, ' + pctText + ' done' + (s.found ? ', found ' + fmtN(s.found) + ' so far.' : '.')
           : 'Short-name search: checking names up to 4 characters, ' + pctText + ' done' + (s.found ? ', found ' + fmtN(s.found) + ' so far.' : '.');
     lines.push(h('p', { class: 'small', text }));
     if (run) lines.push(svg('svg', { class: 'progbar', width: '100%', height: 8, viewBox: '0 0 100 8', preserveAspectRatio: 'none', role: 'img' },
@@ -52,7 +52,7 @@ function chanData() {
   const list = (Array.isArray(c.list) ? c.list : []).slice(0, 256).map(cleanChannel).filter(Boolean)
     .sort((a, b) => (a.hidden - b.hidden) || (b.p7 - a.p7) || ((b.last || 0) - (a.last || 0)));
   const s = isObj(c.search) ? c.search : null, t = isObj(c.table) ? c.table : null;
-  const search = s && ['idle', 'running', 'done'].includes(s.state) ? { state: s.state, done: int0(s.done), total: int0(s.total), length: s.length === 5 ? 5 : 4, found: int0(s.found) } : null;
+  const search = s && ['idle', 'running', 'done'].includes(s.state) ? { state: s.state, done: int0(s.done), total: int0(s.total), length: Number.isInteger(s.length) && s.length > 4 && s.length <= 31 ? s.length : 4, found: int0(s.found) } : null;
   return { tags: c.tags_enabled === true, list, search, table: t && int0(t.names) > 0 ? int0(t.names) : null,
     retest: { state: ['pending', 'running'].includes(r.state) ? r.state : 'idle', next_at: numOr(r.next_at) },
     operator: (Array.isArray(cand.operator) ? cand.operator : []).map(cleanChanName).filter(Boolean).slice(0, 100), pending: int0(cand.pending) };

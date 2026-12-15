@@ -1,9 +1,10 @@
 """The service: reads config.json, answers its `_cmd` mailbox, polls openHop, writes runtime.json.
 
 Five loops share one asyncio event loop: the config poll, the heartbeat, the plugin manager
-check, the openHop poller and the short-name search (Revision 5, N4). Everything that can
-block (the manager socket, openHop's HTTP API, the SQLite store, a search slice) runs in a
-thread, so nothing can delay the heartbeat. See
+check, the openHop poller and the name finders: the short-name search (Revision 5, N4) and
+the dictionary and compound sweep (Revision 6, N10-N11), which take turns. Everything that
+can block (the manager socket, openHop's HTTP API, the SQLite store, a search slice) runs
+in a thread, so nothing can delay the heartbeat. See
 docs/DESIGN.md (Revision 1) and docs/CONTRACT.md for every file shape.
 
 The openHop API token is administrator-equivalent (R2, R4). It is read from the token file
@@ -101,7 +102,7 @@ class Service:
         self.mesh = MeshPoller(self.store)
         self.store.ensure_builtin_names(self._clock())
         self.search = NameSearch(self.store, self.mesh.search_targets, self.mesh.record_found,
-                                 clock=self._clock)
+                                 ready=lambda: self.mesh.samples_ready, clock=self._clock)
         self.tokens = TokenStore(self.data_dir)
         self.views = _empty_views()  # replaced whole (never mutated) after each recompute
         self.connection: dict[str, Any] = {
@@ -174,19 +175,28 @@ class Service:
             await self._sleep(C.RUNTIME_HEARTBEAT_S)
 
     async def _search_loop(self) -> None:
-        """N4: one slice (<= SEARCH_SLICE_S) in a thread, then a sleep of three times as
-        long, so the search uses at most SEARCH_DUTY of one core. Idle (nothing heard and
-        unnamed with samples, or finished): check again every SEARCH_IDLE_S."""
+        """N4/N8: one slice (<= SEARCH_SLICE_S) in a thread, then a sleep of three times as
+        long, so the name finders together use at most SEARCH_DUTY of one core. The search
+        and the dictionary and compound sweep take turns, a slice each. Idle (neither has
+        anything to do): check again every SEARCH_IDLE_S."""
+        jobs = (("short-name search", self.search.run_slice),
+                ("dictionary and compound sweep", self.mesh.sweep.run_slice))
+        turn = 0
         while not self._stop.is_set():
-            start = time.perf_counter()
-            try:
-                worked = await asyncio.to_thread(self.search.run_slice)
-            except Exception:
-                logger.exception("short-name search slice failed")
-                worked = False
-            if worked:
-                await self._sleep(pause_after(time.perf_counter() - start))
-            else:
+            worked = False
+            for k in range(len(jobs)):
+                label, job = jobs[(turn + k) % len(jobs)]
+                start = time.perf_counter()
+                try:
+                    worked = await asyncio.to_thread(job)
+                except Exception:
+                    logger.exception("%s slice failed", label)
+                    worked = False
+                if worked:
+                    turn = (turn + k + 1) % len(jobs)
+                    await self._sleep(pause_after(time.perf_counter() - start))
+                    break
+            if not worked:
                 await self._sleep(C.SEARCH_IDLE_S)
 
     async def _manager_loop(self) -> None:
@@ -296,6 +306,7 @@ class Service:
         for contact_type in C.CONTACT_TYPES:
             rows.extend(client.adverts(contact_type, C.POLL_HOURS))
         fetched = self.mesh.fetch(client, now)
+        self.mesh.backfill(client, now)  # N7: once per start, the last 7 days of samples
         self.store.set_trail_types(self._trail_types(companion_trails))
         self.store.upsert_nodes(rows, now)
         day = datetime.fromtimestamp(now).strftime("%Y-%m-%d")

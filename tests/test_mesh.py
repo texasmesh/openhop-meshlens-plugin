@@ -315,7 +315,8 @@ async def test_l3_operator_names_are_capped(openhop, openhop_http, monkeypatch):
 
 async def test_l4_retest_is_hourly_batched_and_bounded(openhop, openhop_http, monkeypatch,
                                                        no_pauses):
-    old = [gt("#ops", "old %d" % i, 3 * DAY + i) for i in range(2)]
+    # A name on no list: the 7-day samples (N7) would name a listed one before the retest.
+    old = [gt("#zq-ops", "old %d" % i, 3 * DAY + i) for i in range(2)]
     openhop_http.packets = old + [gt("#bot", "noise %d" % i, 5 * DAY + i) for i in range(5)]
     clock = Clock(NOW)
     service = await connected(openhop, openhop_http, clock=clock)
@@ -325,10 +326,10 @@ async def test_l4_retest_is_hourly_batched_and_bounded(openhop, openhop_http, mo
     assert len(retests) == 1 and retests[0]["query"]["type"] == ["5"]
     assert retests[0]["query"]["limit"] == ["1000"]
     assert runtime(openhop)["channels"]["retest"]["state"] == "idle"
-    assert entry(runtime(openhop), "#ops") is None
+    assert entry(runtime(openhop), "#zq-ops") is None
 
     clock.t = NOW + 60
-    assert (await run_cmd(service, "add_name", {"name": "#ops"}, suffix="ops"))["ok"]
+    assert (await run_cmd(service, "add_name", {"name": "#zq-ops"}, suffix="ops"))["ok"]
     rt = runtime(openhop)
     assert rt["channels"]["candidates"]["pending"] == 1
     assert rt["channels"]["retest"] == {"state": "pending", "next_at": NOW + 3600}
@@ -337,7 +338,7 @@ async def test_l4_retest_is_hourly_batched_and_bounded(openhop, openhop_http, mo
     await poll_at(service, clock, NOW + 1800)  # within the hour: no scan
     assert all(float(r["query"]["start_timestamp"][0]) != NOW + 1800 - 31 * DAY
                for r in requests(openhop_http, "/api/filtered_packets"))
-    assert entry(runtime(openhop), "#ops") is None
+    assert entry(runtime(openhop), "#zq-ops") is None
 
     # Probe only pending names, only on rows with their hash byte (L4).
     probed = []
@@ -350,9 +351,9 @@ async def test_l4_retest_is_hourly_batched_and_bounded(openhop, openhop_http, mo
     monkeypatch.setattr(C, "RETEST_PAGE", 2)  # 7 old rows: several pages
     openhop_http.requests.clear()
     rt = await poll_at(service, clock, NOW + 3600)
-    assert entry(rt, "#ops")["state"] == "confirmed"
-    assert {s for s, _ in probed} == {V.hashtag("#ops")}
-    assert {b for _, b in probed} == {hash_of("#ops")}
+    assert entry(rt, "#zq-ops")["state"] == "confirmed"
+    assert {s for s, _ in probed} == {V.hashtag("#zq-ops")}
+    assert {b for _, b in probed} == {hash_of("#zq-ops")}
     scans = [r for r in requests(openhop_http, "/api/filtered_packets")
              if float(r["query"]["start_timestamp"][0]) == NOW + 3600 - 31 * DAY]
     # The end bound is inclusive (as openHop's <=): each page re-reads its boundary row.

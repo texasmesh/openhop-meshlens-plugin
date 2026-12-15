@@ -65,8 +65,9 @@ CREATE TABLE IF NOT EXISTS poll_state (key TEXT PRIMARY KEY, value TEXT NOT NULL
 """
 
 # Name sources that are found automatically (harvested, from the name list, from a region
-# name, by the short-name search): the L3 cap evicts these, never builtin or operator names.
-_AUTO_SOURCES = ("tag", "list", "region", "search")
+# name, by the short-name search, from the dictionary, combined words): the L3 cap evicts
+# these, never builtin or operator names.
+_AUTO_SOURCES = ("tag", "list", "region", "search", "dictionary", "compound")
 
 # Region sources, strongest first: a name keeps its strongest source.
 _REGION_RANK = {"operator": 3, "served": 2, "neighbour": 1}

@@ -12,6 +12,12 @@ the bundled name table and names derived from region names (``names.py``), tried
 each poll's rows, the in-memory sample buffer (N5) and the history retest; and the
 short-name search, which ``names.NameSearch`` runs against the sample buffer.
 
+Revision 6 (N7-N11): at start-up the sample buffer is filled from the last 7 days
+(``backfill``, paged backwards like the retest; payloads stay in memory only). The bytes it
+hears count as heard (in memory) for the search and the name sweeps. List and region names
+meet new samples at most hourly, and new names meet the samples at once (N8). The
+dictionary and compound names are tried by ``names.CandidateSweep`` in the background.
+
 Every row is counted once per packet_hash: openHop logs relay copies and duplicates as
 rows of their own with the same hash. Hashes counted in the last DEDUPE_WINDOW_S are kept
 with the read cursor (store poll_state), so the cursor's 1 s overlap and late duplicates
@@ -31,7 +37,7 @@ from . import constants as C
 from . import names as N
 from ._vendor.meshkit import channels, frames
 from ._vendor.meshkit import openhop as mk_openhop
-from .openhop import OpenHopError, OpenHopReportedError
+from .openhop import OpenHopAuthError, OpenHopError, OpenHopReportedError
 
 logger = logging.getLogger(__name__)
 
@@ -168,11 +174,22 @@ class MeshPoller:
         self.declared: dict[str, list[dict]] = {}  # region -> neighbours, last poll
         self.table = table if table is not None else N.NameTable.load()  # N2
         self.samples = N.SampleBuffer()                                  # N5, memory only
-        self._tried: dict[str, set[str]] = {}  # sample packet_hash -> unstored names tried
+        # N8: byte -> {unstored list/region name: the newest sample seq it was tried on}
+        self._tried: dict[int, dict[str, int]] = {}
+        self._resweep_at: Optional[float] = None
         self._names_lock = threading.Lock()
+        self.samples_ready = False  # N7: the start-up backfill has been tried
+        self.backfilled = False     # ... and it read the whole 7 days
+        self._backfill_heard: set[int] = set()  # bytes only the backfill heard (memory)
         self.heard: frozenset[int] = frozenset()
         self.unnamed: frozenset[int] = frozenset()  # heard, no confirmed name (N4)
         self.refresh_names()
+        self.dictionary = N.Dictionary()                                 # N10
+        self.tokens = N.load_tokens()                                    # N11
+        self.sweep = N.CandidateSweep(self.sweep_targets, self.compound_inputs,
+                                      self.record_found, self.dictionary,
+                                      listed=self.table.names_for,
+                                      ready=lambda: self.samples_ready)
 
     def _secret(self, name: str) -> bytes:
         secret = self._secrets.get(name)
@@ -207,6 +224,7 @@ class MeshPoller:
         """Re-read the heard and the confirmed hash bytes (after anything that stores)."""
         with self._names_lock:
             heard, named = self.store.channel_hash_sets()
+            heard = heard | self._backfill_heard
             self.heard, self.unnamed = frozenset(heard), frozenset(heard - named)
 
     def derived(self, heard: Any, stored: Any) -> dict[int, list[tuple[str, str]]]:
@@ -228,28 +246,111 @@ class MeshPoller:
                     out.setdefault(h, []).append((name, N.SOURCE_LIST))
         return out
 
-    def _sweep(self, derived: dict, pool: dict, passes: list, sources: dict) -> None:
-        """Probe each unstored candidate once against each sample with its hash byte (N5).
-        ``pool`` {byte: [(packet_hash, ts, payload)]}."""
+    def _sweep(self, derived: dict, pool: dict, passes: list, sources: dict,
+               now: float) -> None:
+        """Probe the unstored candidates against the samples with their hash byte (N5),
+        each (name, sample) once. ``pool`` {byte: [(packet_hash, ts, payload, seq)]}. N8: a
+        name new to a byte meets all of its samples at once; names already tried there meet
+        newer samples at most every RESWEEP_S."""
+        due = self._resweep_at is None or now - self._resweep_at >= C.RESWEEP_S
+        tried_now: dict[int, dict[str, int]] = {}
         for h, cands in derived.items():
-            for packet_hash, ts, payload in pool.get(h, ()):
-                tried = self._tried.setdefault(packet_hash, set())
-                for name, source in cands:
-                    if name in tried:
+            rows = pool.get(h)
+            if not rows:
+                continue
+            top = max(r[3] for r in rows)
+            old, tried = self._tried.get(h, {}), tried_now.setdefault(h, {})
+            for name, source in cands:
+                upto = old.get(name)
+                if upto is not None and (not due or upto >= top):
+                    tried[name] = upto
+                    continue
+                tried[name] = top
+                for packet_hash, ts, payload, seq in rows:
+                    if upto is not None and seq <= upto:
                         continue
-                    tried.add(name)
                     if self._probe(name, payload, False)[0]:
                         passes.append((name, packet_hash, ts))
                         sources[name] = source
+        self._tried = tried_now  # only the bytes with samples and names still derived
+        if due:
+            self._resweep_at = now
 
     def search_targets(self, now: float) -> dict:
         """N4: the samples of the heard, still-unnamed hash bytes."""
         return self.samples.snapshot(self.unnamed, now)
 
+    def sweep_targets(self, now: float) -> dict:
+        """N10/N11: the same, with each sample's sequence number."""
+        return self.samples.entries(self.unnamed, now)
+
+    def compound_inputs(self) -> tuple:
+        """N11: (signature, places, pieces, words). Places: the curated place tokens, the
+        US state codes and every known region's parts and initials; pieces: the curated
+        mesh pieces; words: the name list's names, lowercased."""
+        regions = N.region_tokens(self.store.region_names())
+        places = list(dict.fromkeys(self.tokens.places + self.tokens.states + tuple(regions)))
+        sig = "%s|%s|%s" % (self.dictionary.digest, self.table.digest, ",".join(places))
+        return sig, places, self.tokens.pieces, self.table.words()
+
     def record_found(self, passes: list, sources: dict, now: float) -> None:
         """N4: names the search opened a sample with (stored from their first pass, N5)."""
         self.store.confirm(passes, now, sources)
         self.refresh_names()
+
+    # ---- N7: fill the sample buffer from the last 7 days, once per start
+
+    def backfill(self, client: Any, now: float) -> int:
+        """N7: until it has worked once, read the last SAMPLES_BACKFILL_S of group-text
+        packets backwards (<= BACKFILL_PAGES_MAX pages of BACKFILL_PAGE, BACKFILL_PAUSE_S
+        apart, one request at a time) into the in-memory sample buffer. Nothing is stored
+        or counted: the poll's own cursor counts packets. An openHop error other than a
+        rejected token is logged and the backfill is tried again next poll. Returns the
+        number of new samples."""
+        if self.backfilled:
+            return 0
+        since = now - C.SAMPLES_BACKFILL_S
+        end: Optional[float] = None
+        added, heard = 0, set()
+        try:
+            for page in range(C.BACKFILL_PAGES_MAX):
+                if page:
+                    _sleep(C.BACKFILL_PAUSE_S)
+                raw_rows = client.packets(C.PAYLOAD_GRP_TXT, since, C.BACKFILL_PAGE,
+                                          end_ts=end)
+                oldest = None
+                for raw in raw_rows:
+                    ts = _number(raw.get("timestamp"))
+                    if ts is not None:
+                        oldest = ts if oldest is None else min(oldest, ts)
+                    row = parse_row(raw, C.PAYLOAD_GRP_TXT, now)
+                    if row is None:
+                        continue
+                    h = int(row.payload[:2], 16)
+                    heard.add(h)
+                    added += self.samples.add(h, row.hash, row.ts, bytes.fromhex(row.payload),
+                                              now)
+                short = len(raw_rows) < C.BACKFILL_PAGE
+                del raw_rows
+                if short or oldest is None:
+                    break
+                if end is not None and oldest >= end:
+                    end = math.nextafter(oldest, -math.inf)  # a full page at one instant
+                else:
+                    end = oldest
+                if end < since:
+                    break
+            self.backfilled = True
+        except OpenHopAuthError:
+            raise
+        except OpenHopError:
+            logger.warning("openHop: could not read the last 7 days of channel packets;"
+                           " trying again next poll")
+        finally:
+            self._backfill_heard |= heard
+            self.samples_ready = True
+            self.refresh_names()
+        return added
 
     # ---- step 1 (and the neighbour scopes of step 3): read everything first
 
@@ -347,10 +448,7 @@ class MeshPoller:
         # Tags harvested just now count as known: they are tag candidates.
         sources: dict[str, str] = {}
         derived = self.derived(self.heard | polled, known)
-        self.samples.prune(now)
-        self._sweep(derived, self.samples.snapshot(derived, now), passes, sources)
-        kept = self.samples.packet_hashes()
-        self._tried = {p: v for p, v in self._tried.items() if p in kept}
+        self._sweep(derived, self.samples.entries(derived, now), passes, sources, now)
         for ptype in (C.PAYLOAD_GRP_TXT, C.PAYLOAD_ADVERT):
             for row in fetched.rows.get(ptype, []):
                 if row.own:

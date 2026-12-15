@@ -72,6 +72,35 @@ casings. They are not copied from any other project's name list. City names
 and their population ranking are US Census Bureau facts (public domain). The
 list is part of this project, under its license.
 
+The tokens Mesh Lens combines into compound names
+(`meshlens/data/tokens.txt`: place abbreviations, US postal state codes and
+mesh words such as `mesh`, `bot` and `wx`) were written for this project in
+the same way, are not copied from any other project's list, and are part of
+this project, under its license. Mesh Lens finds channel names by itself: no
+outside channel list is used anywhere.
+
+## Dictionary
+
+`meshlens/data/words.txt.gz` (about 234,000 words) is derived from two word
+lists that ship with macOS and the BSDs in `/usr/share/dict`:
+
+- `web2`: the word list of *Webster's Second International Dictionary*
+  (1934). Its README says the 1934 copyright has lapsed; it is in the public
+  domain.
+- `propernames`: a list of about 1,300 common given names distributed with it
+  in BSD Unix. Lists of names are facts.
+
+`scripts/make_channel_table.py` reads both at build time and ships only the
+derived file: every `web2` word lowercased that is 2-20 letters, plus each
+proper name as written and lowercased, minus the names already in the channel
+name list, filed by channel hash byte and gzip-compressed. The file's first
+line records the SHA-256 of the two source files it was built from. The
+sources themselves are not shipped. CI has no `/usr/share/dict`, so its
+`--check` verifies the committed file on its own (valid format, every word
+valid and under its own hash byte, no duplicates, nothing from the name list,
+the count) instead of rebuilding it; regenerate it on a machine that has the
+sources.
+
 ## Acknowledgements
 
 - The [MeshCore](https://github.com/meshcore-dev/MeshCore) protocol (MIT),

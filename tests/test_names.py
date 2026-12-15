@@ -360,47 +360,83 @@ def test_search_cursor_resumes_after_a_restart_and_restarts_on_a_new_version(
     assert fresh.status()["done"] == 0
 
 
-def test_search_moves_to_5_characters_then_finishes_once(tmp_path):
+def test_search_moves_to_5_then_6_characters_then_finishes_once(tmp_path):
     targets = {5: [("%016x" % 1, NOW, random_payload(5))]}
     store, _, search = _search(tmp_path, lambda now: targets)
-    store.set_state("search", {"version": C.SEARCH_VERSION, "length": 4,
+    # Byte 05 has been searched all along (N8: nothing to search again for it).
+    active = {"05": 0}
+    store.set_state("search", {"version": C.SEARCH_VERSION, "length": 4, "active": active,
                                "index": 1727604 - 40, "found": 3, "done": False})
     search = N.NameSearch(store, lambda now: targets, lambda *a: None, clock=lambda: NOW)
     assert search.run_slice(budget_s=0.0)  # two chunks: the end of the phase
     assert search.run_slice(budget_s=0.0) and search.status()["length"] == 5
     assert store.get_state("search")["length"] == 5  # a phase change is saved at once
-    total5 = 38 ** 5
+    total5, total6 = 38 ** 5, 36 ** 6
     assert search.status()["total"] == total5
-    store.set_state("search", {"version": C.SEARCH_VERSION, "length": 5,
+    store.set_state("search", {"version": C.SEARCH_VERSION, "length": 5, "active": active,
                                "index": total5 - 38, "found": 3, "done": False})
     search = N.NameSearch(store, lambda now: targets, lambda *a: None, clock=lambda: NOW)
     assert search.run_slice(budget_s=0.0)
-    assert search.status() == {"state": "done", "done": total5, "total": total5,
-                               "length": 5, "found": 3}
+    assert search.status() == {"state": "running", "done": 0, "total": total6,
+                               "length": 6, "found": 3}  # N9: then 6 characters
+    assert store.get_state("search")["length"] == 6
+    store.set_state("search", {"version": C.SEARCH_VERSION, "length": 6, "active": active,
+                               "index": total6 - 36, "found": 3, "done": False})
+    search = N.NameSearch(store, lambda now: targets, lambda *a: None, clock=lambda: NOW)
+    assert search.run_slice(budget_s=0.0)
+    assert search.status() == {"state": "done", "done": total6, "total": total6,
+                               "length": 6, "found": 3}
     assert search.run_slice() is False  # it runs once
     again = N.NameSearch(store, lambda now: targets, lambda *a: None, clock=lambda: NOW)
     assert again.status()["state"] == "done" and again.run_slice() is False
 
 
-def test_search_names_cover_the_whole_space_in_order():
+def test_n9_a_search_finished_at_5_characters_goes_on_to_6(tmp_path):
+    """A cursor saved by Revision 5's code (done after 5 characters, no N8 fields) carries on
+    with 6 characters rather than starting again."""
+    targets = {5: [("%016x" % 1, NOW, random_payload(5))]}
+    store, _, _ = _search(tmp_path, lambda now: targets)
+    store.set_state("search", {"version": C.SEARCH_VERSION, "length": 5, "index": 38 ** 5,
+                               "found": 4, "done": True})
+    search = N.NameSearch(store, lambda now: targets, lambda *a: None, clock=lambda: NOW)
+    assert search.status() == {"state": "idle", "done": 0, "total": 36 ** 6, "length": 6,
+                               "found": 4}
+
+
+def test_n9_six_character_cursor_resumes_after_a_restart(tmp_path):
+    targets = {5: [("%016x" % 1, NOW, random_payload(5))]}
+    store, _, _ = _search(tmp_path, lambda now: targets)
+    store.set_state("search", {"version": C.SEARCH_VERSION, "length": 6, "index": 1234567,
+                               "found": 2, "done": False, "active": {"05": 9}})
+    search = N.NameSearch(store, lambda now: targets, lambda *a: None, clock=lambda: NOW)
+    assert search.status()["done"] == 1234567 and search.status()["length"] == 6
+    assert search.run_slice(budget_s=0.02)
+    moved = search.status()["done"]
+    assert moved > 1234567
+    search.save()
+    again = N.NameSearch(store, lambda now: targets, lambda *a: None, clock=lambda: NOW)
+    assert again.status() == {"state": "idle", "done": moved, "total": 36 ** 6, "length": 6,
+                              "found": 2}
+    assert again.run_slice(budget_s=0.02) and again.status()["done"] > moved
+    # Byte 05 stayed active: nothing to search again.
+    assert again._state["queue"] == {} and again._state["pass"] is None
+
+
+def test_search_names_cover_the_whole_space_in_order(monkeypatch):
     seen = []
-    table = [None] * 256
 
     class Spy(list):
         def append(self, item):
             seen.append(item)
     index = 0
-    # A table that accepts every byte with a probe that always passes, over 2 chunks.
-    for h in range(256):
-        table[h] = [("p", NOW, b"")]
-    real = mk_channels.probe_group_text
-    try:
-        mk_channels.probe_group_text = lambda secret, payload, **kw: (True, [])
-        hits = Spy()
-        while index < 36 + 36 * 3:
-            index = N.NameSearch._chunk(4, index, table, hits)
-    finally:
-        mk_channels.probe_group_text = real
+    # A table that accepts every byte, with a MAC check and a probe that always pass.
+    table = N.sample_table({h: [("p", NOW, bytes(3 + 16))] for h in range(256)})
+    monkeypatch.setattr(N, "_hmac_digest", lambda key, msg, digest: bytes(32))
+    monkeypatch.setattr(mk_channels, "probe_group_text", lambda secret, payload, **kw: (
+        True, []))
+    hits = Spy()
+    while index < 36 + 36 * 3:
+        index = N._chunk(4, index, table, hits)
     names = [n for n, _, _ in seen]
     assert names[:36] == ["#" + c for c in C.SEARCH_ALPHABET_4]
     assert names[36:40] == ["#aa", "#ab", "#ac", "#ad"] and names[-1] == "#c9"
@@ -421,13 +457,16 @@ def test_search_skips_confirmed_and_unheard_hashes(tmp_path, monkeypatch):
         poller.samples.add(h, ph * 16, NOW, random_payload(h), NOW)
     assert set(poller.search_targets(NOW)) == {heard}
 
+    # Only the heard, unnamed byte's samples are checked (the MAC check comes first).
     probed = []
-    real = mk_channels.probe_group_text
+    real = N._hmac_digest
+    byte_of = {payload[3:]: payload[0] for rows in poller.samples.snapshot(None, NOW).values()
+               for _, _, payload in rows}
 
-    def spy(secret, payload, **kw):
-        probed.append(payload[0])
-        return real(secret, payload, **kw)
-    monkeypatch.setattr(mk_channels, "probe_group_text", spy)
+    def spy(key, msg, digest):
+        probed.append(byte_of[msg])
+        return real(key, msg, digest)
+    monkeypatch.setattr(N, "_hmac_digest", spy)
     search = N.NameSearch(store, poller.search_targets, poller.record_found,
                           clock=lambda: NOW)
     assert search.run_slice(budget_s=0.05)

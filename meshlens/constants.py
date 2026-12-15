@@ -92,3 +92,15 @@ SEARCH_SLICE_S = 0.2         # N4: one slice of work at most this long ...
 SEARCH_DUTY = 0.25           # ... then a sleep so the search uses <= 25 % of one core
 SEARCH_IDLE_S = 30.0         # nothing to search for (no unnamed hash with samples): wait
 SEARCH_SAVE_S = 60.0         # the cursor is saved at most this often (SD card writes)
+
+# ---- Finding names with no outside help (DESIGN.md Revision 6, N7-N11) ----
+SAMPLES_BACKFILL_S = SAMPLES_KEEP_S       # N7: at start-up, the last 7 days fill the samples ...
+BACKFILL_PAGE, BACKFILL_PAGES_MAX = 1000, 20   # ... paged backwards like the retest (L4)
+BACKFILL_PAUSE_S = 1.0
+SEARCH_ALPHABET_6 = SEARCH_ALPHABET_4     # N9: #[a-z0-9]{6} after the 5-character names
+RESWEEP_S = 3600.0           # N8: list, region, dictionary and compound names meet new samples
+                             # at most this often (new names meet the samples at once)
+WORDS_FILE = "words.txt.gz"  # N10: meshlens/data/, from scripts/make_channel_table.py
+WORDS_VERSION = 1
+TOKENS_FILE = "tokens.txt"   # N11: meshlens/data/, curated place tokens and mesh pieces
+COMPOUND_JOINERS = ("", "-", "_")

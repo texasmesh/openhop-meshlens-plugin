@@ -59,7 +59,11 @@ jobs:
       - name: Run tests
         run: python -m pytest -q
 
-      - name: Check the channel name table is current
+      # The channel name table must be what channel_names.txt generates. The dictionary
+      # (words.txt.gz) is built from /usr/share/dict, which runners don't have, so --check
+      # verifies the committed file on its own (format, hash bytes, valid and unique words,
+      # nothing from the name list) rather than rebuilding it. It checks tokens.txt too.
+      - name: Check the channel name table, dictionary and tokens
         run: python scripts/make_channel_table.py --check
 
       - name: Resolve release tag
