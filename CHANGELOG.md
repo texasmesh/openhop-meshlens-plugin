@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- New logo and icon, provided by the project owner.
+- The plugin's description now mentions public channels and regions.
+
 ## 1.0.0
 
 First release.

@@ -1,5 +1,7 @@
 # openhop-meshlens-plugin
 
+<p align="center"><img src="docs/logo.png" alt="Mesh Lens logo" width="360"></p>
+
 **Mesh Lens** is a plugin for the [openHop](https://openhop.dev) Repeater that shows what your repeater has heard about the mesh: which nodes are new, how many of each kind are around, which repeaters share a hop hash, where nodes are, which public channels are busy and which regions are in use. It is receive-only. It never transmits and runs no companion. It reads the adverts and packets openHop has already stored, through openHop's own HTTP API on the same machine.
 
 It needs openHop Repeater 1.1.4 or newer, and it needs an openHop API token. Read [Connect](#connect) before you install it: that token is more powerful than Mesh Lens needs.
