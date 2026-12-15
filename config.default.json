@@ -1,0 +1,5 @@
+{
+  "schema_version": 1,
+  "greeting": "Hello from Mesh Lens",
+  "status_every_s": 30
+}

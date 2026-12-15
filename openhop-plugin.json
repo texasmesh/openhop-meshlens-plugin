@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "meshlens",
+  "name": "Mesh Lens",
+  "version": "0.1.0",
+  "description": "An example openHop plugin made from openhop-plugin-starter.",
+  "runtime": {
+    "type": "python",
+    "entrypoint": "openhop-meshlens"
+  },
+  "ui": {
+    "type": "application",
+    "entry": "ui/index.html"
+  },
+  "config": {
+    "defaults": {
+      "schema_version": 1,
+      "greeting": "Hello from Mesh Lens",
+      "status_every_s": 30
+    }
+  },
+  "min_repeater_version": "1.1.4"
+}
