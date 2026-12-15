@@ -166,7 +166,7 @@ async function runCmd(action, args, ms = CMD_WAIT_MS) {
 }
 
 // ---------------------------------------------------------------- tabs
-const TABS = [['nodes', 'New nodes'], ['census', 'Census'], ['collisions', 'Collisions'], ['map', 'Map'], ['settings', 'Settings']];
+const TABS = [['nodes', 'New nodes'], ['census', 'Census'], ['collisions', 'Collisions'], ['map', 'Map'], ['settings', 'Settings'], ['about', 'About']];
 let tab = 'nodes';
 const tabBtns = {}, tabPanels = {};
 function buildTabs() {
@@ -645,6 +645,7 @@ function render() {
   else if (tab === 'census') drawCensus();
   else if (tab === 'collisions') drawCollisions();
   else if (tab === 'map') drawMap();
+  else if (tab === 'about') renderAbout(tabPanels.about);
   else {
     drawConnection(); drawService();
     if (!cfgLoaded) loadSettings();
