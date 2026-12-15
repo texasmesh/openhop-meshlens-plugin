@@ -310,7 +310,7 @@ def test_n11_a_bad_tokens_file_is_tolerated(tmp_path, caplog):
 async def test_n11_compound_names_are_found_and_labelled(openhop, openhop_http):
     region_part = "#qrkvillemesh"  # a part of an operator region, plus the piece "mesh"
     token_piece = "#okc-ride"      # a curated place token, "-", a curated piece
-    word_piece = "#meshwx"         # a name-list word plus a piece
+    word_piece = "#musicwx"         # a name-list word plus a piece
     initials = "#qvbot"            # the initials of a region's parts, plus "bot"
     for name in (region_part, token_piece, word_piece, initials):
         assert on_no_list(name), name
