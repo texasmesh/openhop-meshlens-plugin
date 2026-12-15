@@ -45,8 +45,8 @@
   "egress": [
     {
       "to": "openHop on this repeater (127.0.0.1:8000 by default; loopback only)",
-      "what": "GET /api/adverts_by_contact_type (the last 30 days, one request per node type) and GET /api/stats, with the API token in X-API-Key and User-Agent meshlens/<version>. Stays on this machine.",
-      "when": "Every poll_minutes (default 5) while connected, on Refresh (at most every 30 seconds), and once to test a new token"
+      "what": "GET /api/adverts_by_contact_type (the last 30 days, one request per node type), /api/stats, /api/filtered_packets (advert and group-text packets only), /api/neighbor_scopes, and /api/packet_by_hash for up to 20 region-coded packets per poll, with the API token in X-API-Key and User-Agent meshlens/<version>. Message text is decrypted in memory only to confirm a channel name and is never kept. Stays on this machine.",
+      "when": "Every poll_minutes (default 5) while connected, on Refresh (at most every 30 seconds), once to test a new token, and at most hourly a backward scan of up to 20 pages of the last 31 days when new channel names need checking"
     },
     {
       "to": "openHop's plugin manager on this repeater (local socket plugin-manager.sock)",

@@ -29,6 +29,7 @@ from . import analytics
 from . import constants as C
 from .manager import ManagerError, PluginManager, manager_socket
 from .mesh import MeshPoller, canonical_region, valid_channel_name
+from . import names as N
 from .names import NameSearch, pause_after
 from .openhop import OpenHopAuthError, OpenHopClient, OpenHopError, check_openhop_url
 from .store import Store
@@ -346,7 +347,10 @@ class Service:
         return {
             "channels": analytics.channels_view(rows, now),
             "regions": regions,
-            "pending": len(pending),
+            # The page says "N names are waiting to be checked": count what the operator or chat
+            # supplied, not the thousands of list/region names the hourly retest also tries.
+            "pending": sum(1 for _, _, src in pending
+                           if src not in (N.SOURCE_LIST, N.SOURCE_REGION)),
             "last_retest": last,
             "operator_names": sorted(n["name"] for n in rows["names"]
                                      if n["source"] == "operator"),

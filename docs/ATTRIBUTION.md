@@ -34,8 +34,10 @@ Referer, which is why the tiles send the page's origin.
 
 ## Software
 
-Mesh Lens has no Python dependencies: its service uses only the Python
-standard library. The full list of what ships, with versions and licenses, is
+Mesh Lens depends on [openhop-core](https://pypi.org/project/openhop-core/)
+(MIT), which openHop Repeater already installs, for MeshCore channel
+decryption, and bundles [meshkit](https://github.com/zfouts/openhop-meshkit)
+(MIT) inside its own package. The full list of what ships, with versions and licenses, is
 in the SBOM (`sbom.cdx.json`, CycloneDX) attached to each
 [release](https://github.com/zfouts/openhop-meshlens-plugin/releases) and
 summarised on the About tab.
