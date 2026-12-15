@@ -1,8 +1,13 @@
-"""The service: reads config.json, answers its `_cmd` mailbox, writes runtime.json.
+"""The service: reads config.json, answers its `_cmd` mailbox, polls openHop, writes runtime.json.
 
-Three loops share one asyncio event loop: the config poll, the heartbeat, and the plugin
-manager check. The manager call blocks (a socket), so it runs in a thread and can never
-delay the heartbeat. See docs/CONTRACT.md for every file shape.
+Four loops share one asyncio event loop: the config poll, the heartbeat, the plugin manager
+check and the openHop poller. Everything that can block (the manager socket, openHop's HTTP
+API, the SQLite store) runs in a thread, so nothing can delay the heartbeat. See
+docs/DESIGN.md (Revision 1) and docs/CONTRACT.md for every file shape.
+
+The openHop API token is administrator-equivalent (R2, R4). It is read from the token file
+only when a request needs it, is never kept on the service, and never reaches runtime.json,
+mailbox.json, a `_cmd` result, a problem or a log line.
 """
 
 from __future__ import annotations
@@ -14,54 +19,118 @@ import os
 import re
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
 from . import __version__
+from . import analytics
 from . import constants as C
 from .manager import ManagerError, PluginManager, manager_socket
+from .openhop import OpenHopAuthError, OpenHopClient, OpenHopError, check_openhop_url
+from .store import Store
+from .token import (
+    TokenStore,
+    TokenStoreError,
+    token_like_in,
+    validate_token,
+    validate_token_id,
+)
 
 logger = logging.getLogger(__name__)
 
 _CMD_KEYS = {"id", "action", "args"}
+_COMPANION_TRAIL_TYPES = ("Chat Node", "Sensor")
+_NODES_DEFAULTS = {"view": "all", "type": "all", "offset": 0, "limit": 50}
+_ACTION_ARGS = {"ping": (), "connect": ("token", "token_id"), "disconnect": (),
+                "refresh": (), "nodes": tuple(_NODES_DEFAULTS), "trail": ("pubkey",)}
+_ERROR_MAX = 120
+
+
+def _empty_views() -> dict[str, Any]:
+    return {
+        "summary": analytics.summary([], 0.0),
+        "census": {"days": []},
+        "collisions": {"1": [], "2": [], "3": []},
+        "map": {"nodes": []},
+    }
 
 
 class Service:
     def __init__(self, data_dir: Path | str, *, manager: PluginManager | None = None,
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time,
+                 monotonic: Callable[[], float] = time.monotonic):
         self.data_dir = Path(data_dir)
         self.manager = manager or PluginManager(manager_socket(self.data_dir))
         self._clock = clock
+        self._mono = monotonic  # scheduling only: immune to wall-clock jumps
         # openHop gives the plugin its own id; PLUGIN_ID is the fallback for local runs.
         self._plugin_id = os.environ.get("OPENHOP_PLUGIN_ID") or C.PLUGIN_ID
         self._stop = asyncio.Event()
+        self._wake = asyncio.Event()  # the poller: a poll was requested or the schedule moved
         self._raw_config: str | None = None
-        self.greeting = C.DEFAULT_GREETING
-        self.status_every_s = C.STATUS_EVERY_S_DEFAULT
-        self.problems: list[str] = []
+        self.openhop_url = C.DEFAULT_OPENHOP_URL
+        self.poll_minutes = C.POLL_MINUTES_DEFAULT
+        self.map_tiles = False
+        self.companion_trails = False
+        self.token_in_config = False
+        self._config_problems: list[str] = []
         self.pings = 0
         self.manager_info: dict[str, Any] = {
             "reachable": False, "error": None, "state": None, "checked_at": None}
         self.processed, self.results = self._load_mailbox()
+        # When each result was recorded, for MAILBOX_RESULT_TTL_S (loaded ones count from now).
+        self._result_at: dict[str, float] = {cid: self._clock() for cid in self.results}
+
+        self.store = Store(self.data_dir / C.STORE_FILE)
+        self.tokens = TokenStore(self.data_dir)
+        self.views = _empty_views()  # replaced whole (never mutated) after each recompute
+        self.connection: dict[str, Any] = {
+            "state": "disconnected", "token_id": None, "error": None,
+            "last_poll": None, "next_poll": None}
+        # Bumped by connect and disconnect: a poll in flight across either must not
+        # overwrite the new connection state with its (old token's) outcome.
+        self._token_gen = 0
+        self._poll_requested = False
+        self._next_due: float | None = None       # monotonic; None = nothing scheduled
+        self._last_poll_mono: float | None = None  # start of the last poll attempt
+        self._backoff_s = C.UNREACHABLE_BACKOFF_S
+        record = self.tokens.load()
+        if record is not None:
+            # Provisional until the first poll (run() polls at once) says otherwise.
+            self.connection.update(state="connected", token_id=record["token_id"])
+            self._poll_requested = True
+
+    @property
+    def problems(self) -> list[str]:
+        problems = list(self._config_problems)
+        if self.tokens.problem:
+            problems.append(self.tokens.problem)
+        return problems
+
+    def _interval_s(self) -> float:
+        return self.poll_minutes * 60.0
 
     # ---------------------------------------------------------------- run / stop
 
     async def run(self) -> None:
         """Run until stop(). Writes runtime.json once more on the way out."""
-        self.reload_config()
+        await self.reload_config()
         loops = [asyncio.create_task(coro) for coro in
-                 (self._config_loop(), self._heartbeat_loop(), self._manager_loop())]
+                 (self._config_loop(), self._heartbeat_loop(), self._manager_loop(),
+                  self._poll_loop())]
         await self._stop.wait()
         for task in loops:
             task.cancel()
-        # A manager call still blocked in its thread is abandoned, not awaited: the process
-        # exits right after (see main.py).
+        # A manager or openHop call still blocked in its thread is abandoned, not awaited:
+        # the process exits right after (see main.py).
         await asyncio.gather(*loops, return_exceptions=True)
         self.write_runtime()
 
     def stop(self) -> None:
         """Ask run() to finish. Call it from the event loop (a signal handler does)."""
         self._stop.set()
+        self._wake.set()
 
     async def _sleep(self, seconds: float) -> None:
         """Sleep, but wake at once on stop()."""
@@ -73,7 +142,7 @@ class Service:
     async def _config_loop(self) -> None:
         while not self._stop.is_set():
             await self._sleep(C.CONFIG_POLL_S)
-            self.reload_config()
+            await self.reload_config()
 
     async def _heartbeat_loop(self) -> None:
         """runtime.json is rewritten every few seconds: the UI reads its age as "alive"."""
@@ -82,10 +151,10 @@ class Service:
             await self._sleep(C.RUNTIME_HEARTBEAT_S)
 
     async def _manager_loop(self) -> None:
-        """Ask openHop's plugin manager for our own status, every status_every_s."""
+        """Ask openHop's plugin manager for our own status, every MANAGER_CHECK_S."""
         while not self._stop.is_set():
             await self._check_manager()
-            await self._sleep(self.status_every_s)
+            await self._sleep(C.MANAGER_CHECK_S)
 
     async def _check_manager(self) -> None:
         info: dict[str, Any] = {"reachable": False, "error": None, "state": None}
@@ -102,9 +171,116 @@ class Service:
         self.manager_info = info
         self.write_runtime()
 
+    # ---------------------------------------------------------------- poller
+
+    async def _poll_loop(self) -> None:
+        """Poll when one is requested (start-up, connect, refresh) or due; otherwise wait
+        for the schedule, a wake-up or stop()."""
+        try:
+            await asyncio.to_thread(self._recompute, self._clock())  # views from the store
+        except Exception:
+            logger.exception("could not read the store")
+        self.write_runtime()
+        while not self._stop.is_set():
+            due = self._next_due is not None and self._mono() >= self._next_due
+            if self._poll_requested or due:
+                self._poll_requested = False
+                await self.poll()
+                continue
+            timeout = None
+            if self._next_due is not None:
+                timeout = max(self._next_due - self._mono(), 0.0)
+                self.connection["next_poll"] = self._clock() + timeout
+            self._wake.clear()  # no await since the checks above, so no wake-up is lost
+            try:
+                await asyncio.wait_for(self._wake.wait(), timeout)
+            except asyncio.TimeoutError:
+                pass
+
+    def _request_poll(self) -> None:
+        self._poll_requested = True
+        self._wake.set()
+
+    async def poll(self) -> None:
+        """One poll: fetch, store, recompute, then update the connection state."""
+        gen = self._token_gen
+        record = self.tokens.load()  # re-read each time: the file is the source of truth
+        if record is None:
+            self.connection.update(state="disconnected", token_id=None, error=None,
+                                   next_poll=None)
+            self._next_due = None
+            self.write_runtime()
+            return
+        url, trails, now = self.openhop_url, self.companion_trails, self._clock()
+        self._last_poll_mono = self._mono()
+        state, error = "connected", None
+        try:
+            await asyncio.to_thread(self._poll_blocking, url, record["token"], trails, now)
+        except OpenHopAuthError as exc:
+            state, error = "rejected", "openHop rejected the token (%s)" % exc
+        except OpenHopError as exc:
+            state, error = "unreachable", str(exc)[:_ERROR_MAX]
+        except Exception:
+            logger.exception("poll failed")
+            state, error = self.connection["state"], "poll failed (see the plugin log)"
+        if gen != self._token_gen:  # connected or disconnected meanwhile: theirs wins
+            self.write_runtime()
+            return
+        if (state, error) != (self.connection["state"], self.connection["error"]):
+            if error:
+                logger.warning("openHop poll: %s", error)
+            else:
+                logger.info("openHop poll: %s", state)
+        self.connection.update(state=state, error=error, token_id=record["token_id"])
+        if state == "unreachable":
+            delay = min(self._backoff_s, self._interval_s())
+            self._backoff_s = min(self._backoff_s * 2, self._interval_s())
+        else:
+            delay = self._interval_s()
+            self._backoff_s = C.UNREACHABLE_BACKOFF_S
+        if error is None:
+            self.connection["last_poll"] = now  # the last successful poll
+        self._next_due = self._mono() + delay
+        self.connection["next_poll"] = self._clock() + delay
+        self.write_runtime()
+
+    def _poll_blocking(self, url: str, token: str, companion_trails: bool, now: float) -> None:
+        """In a thread. All four types are fetched before anything is stored, so a failed
+        poll changes nothing (and never takes the day's census from partial data)."""
+        client = OpenHopClient(url, token)
+        rows: list[dict] = []
+        for contact_type in C.CONTACT_TYPES:
+            rows.extend(client.adverts(contact_type, C.POLL_HOURS))
+        self.store.set_trail_types(self._trail_types(companion_trails))
+        self.store.upsert_nodes(rows, now)
+        day = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+        if not self.store.has_census(day):
+            since = now - analytics.DAY_S
+            counts = {t: 0 for t in C.CONTACT_TYPES}
+            for node in self.store.all_nodes():
+                if node["type"] in counts and node["last_seen"] >= since:
+                    counts[node["type"]] += 1
+            self.store.snapshot_census(day, counts)
+        self.store.prune(now, companion_trails)
+        self._recompute(now)
+
+    def _recompute(self, now: float) -> None:
+        """In a thread. Builds the runtime views and swaps them in at once."""
+        nodes = self.store.all_nodes()
+        self.views = {
+            "summary": analytics.summary(nodes, now),
+            "census": {"days": self.store.census_days(C.CENSUS_RUNTIME_DAYS)},
+            "collisions": analytics.collisions(nodes, now),
+            "map": {"nodes": analytics.map_nodes(nodes, now, self.store.trail_pubkeys())},
+        }
+
+    @staticmethod
+    def _trail_types(companion_trails: bool) -> tuple[str, ...]:
+        return C.TRAIL_TYPES_DEFAULT + (_COMPANION_TRAIL_TYPES if companion_trails else ())
+
     # ---------------------------------------------------------------- config
 
-    def reload_config(self) -> None:
+    async def reload_config(self) -> None:
         """Re-read config.json when it changed; apply it and run its `_cmd`, if any."""
         try:
             raw = (self.data_dir / "config.json").read_text(encoding="utf-8")
@@ -116,46 +292,79 @@ class Service:
         if raw == self._raw_config:
             return
         self._raw_config = raw
-        config, problems = self._parse_config(raw)
-        self.greeting, self.status_every_s = config["greeting"], config["status_every_s"]
+        config, problems, token_in_config = self._parse_config(raw)
+        self._apply_config(config)
+        if token_in_config and not self.token_in_config:
+            logger.warning("config.json contains a token-like value; re-save the settings")
+        self.token_in_config = token_in_config
         cmd = config.get("_cmd")
         if cmd is not None:
             if self._cmd_id(cmd) is None:
                 problems.append("_cmd ignored: it needs an id like c-<13 digits>-<suffix>")
             else:
-                self.handle_command(cmd)
-        if problems != self.problems:
+                await self.handle_command(cmd)
+        if problems != self._config_problems:
             for problem in problems:
                 logger.warning("config: %s", problem)
-        self.problems = problems
+        self._config_problems = problems
         self.write_runtime()
 
+    def _apply_config(self, config: dict[str, Any]) -> None:
+        old_minutes = self.poll_minutes
+        self.openhop_url = config["openhop_url"]
+        self.poll_minutes = config["poll_minutes"]
+        self.map_tiles = config["map_tiles"]
+        self.companion_trails = config["companion_trails"]
+        self.store.set_trail_types(self._trail_types(self.companion_trails))
+        if (self.poll_minutes != old_minutes and self._next_due is not None
+                and self._last_poll_mono is not None
+                and self.connection["state"] != "unreachable"):
+            # Move the next regular poll to the new interval (a backoff keeps its own).
+            self._next_due = self._last_poll_mono + self._interval_s()
+            self._wake.set()
+
     @staticmethod
-    def _parse_config(raw: str) -> tuple[dict[str, Any], list[str]]:
-        """Validate, never raise: a bad value falls back to its default and is reported."""
+    def _parse_config(raw: str) -> tuple[dict[str, Any], list[str], bool]:
+        """Validate, never raise: a bad value falls back to its default and is reported.
+        Also says whether a token-like value is anywhere in the file (R2a)."""
         config: dict[str, Any] = {}
         problems: list[str] = []
+        token_in_config = False
         if raw.strip():
             try:
                 loaded = json.loads(raw)
             except ValueError:
                 loaded = None
                 problems.append("config.json is not valid JSON; using the defaults")
+                token_in_config = token_like_in(C.TOKEN_RE.findall(raw))
             if isinstance(loaded, dict):
                 config = loaded  # unknown keys are kept and ignored
             elif loaded is not None:
                 problems.append("config.json must be a JSON object; using the defaults")
-        greeting = config.get("greeting", C.DEFAULT_GREETING)
-        if not (isinstance(greeting, str) and 1 <= len(greeting.strip()) <= C.GREETING_MAX):
-            problems.append("greeting must be text of 1-%d characters" % C.GREETING_MAX)
-            greeting = C.DEFAULT_GREETING
-        every = config.get("status_every_s", C.STATUS_EVERY_S_DEFAULT)
-        low, high = C.STATUS_EVERY_S_RANGE
+            if loaded is not None:
+                token_in_config = token_like_in(loaded)
+        # A rejected value is never echoed: it could be anything, even a token.
+        url = check_openhop_url(config.get("openhop_url", C.DEFAULT_OPENHOP_URL))
+        if url is None:
+            problems.append("openhop_url must be http://127.0.0.1, http://[::1] or "
+                            "http://localhost with a port and no path; using "
+                            + C.DEFAULT_OPENHOP_URL)
+            url = C.DEFAULT_OPENHOP_URL
+        minutes = config.get("poll_minutes", C.POLL_MINUTES_DEFAULT)
+        low, high = C.POLL_MINUTES_RANGE
         # bool is an int in Python; True must not pass as 1.
-        if not (isinstance(every, int) and not isinstance(every, bool) and low <= every <= high):
-            problems.append("status_every_s must be a whole number from %d to %d" % (low, high))
-            every = C.STATUS_EVERY_S_DEFAULT
-        return {**config, "greeting": greeting.strip(), "status_every_s": every}, problems
+        if not (type(minutes) is int and low <= minutes <= high):
+            problems.append("poll_minutes must be a whole number from %d to %d" % (low, high))
+            minutes = C.POLL_MINUTES_DEFAULT
+        flags = {}
+        for key in ("map_tiles", "companion_trails"):
+            value = config.get(key, False)
+            if type(value) is not bool:
+                problems.append("%s must be true or false" % key)
+                value = False
+            flags[key] = value
+        return ({**config, "openhop_url": url, "poll_minutes": minutes, **flags},
+                problems, token_in_config)
 
     # ---------------------------------------------------------------- mailbox
 
@@ -164,43 +373,129 @@ class Service:
         cid = cmd.get("id") if isinstance(cmd, dict) else None
         return C.CMD_ID_RE.match(cid) if isinstance(cid, str) else None
 
-    def handle_command(self, cmd: Any) -> dict[str, Any] | None:
+    async def handle_command(self, cmd: Any) -> dict[str, Any] | None:
         """Run one `_cmd` once. Returns its recorded result, or None when the id is unusable
         or was already processed (the config file keeps its `_cmd` until someone replaces it,
-        so every poll and every restart sees the same one again)."""
+        so every poll and every restart sees the same one again).
+
+        Only the config loop calls this, one command at a time, so an id cannot start twice
+        while its action awaits a thread."""
         match = self._cmd_id(cmd)
         if match is None or cmd["id"] in self.processed:
             return None
         sent_at = int(match.group(1)) / 1000
         now = self._clock()
         if now - sent_at > C.CMD_MAX_AGE_S or sent_at - now > C.CMD_MAX_FUTURE_S:
-            result: dict[str, Any] = {"ok": False, "error": "expired"}
+            result: dict[str, Any] = _error("expired")
         else:
-            result = self._run_action(cmd)
+            try:
+                result = await self._run_action(cmd)
+            except Exception:
+                logger.exception("a command failed")
+                result = _error("internal error (see the plugin log)")
         # Remember the id before anything else can go wrong: at most once, never twice.
         self.processed = (self.processed + [cmd["id"]])[-C.MAILBOX_PROCESSED_KEPT:]
         self.results[cmd["id"]] = result
-        while len(self.results) > C.MAILBOX_RESULTS_KEPT:
-            del self.results[next(iter(self.results))]
+        self._result_at[cmd["id"]] = now
+        self._trim_results(now)
         self._save_mailbox()
+        self.write_runtime()
         return result
 
-    def _run_action(self, cmd: dict[str, Any]) -> dict[str, Any]:
+    async def _run_action(self, cmd: dict[str, Any]) -> dict[str, Any]:
         """The strict schema: only id, action and args; only known actions and args."""
         extra = sorted(str(k)[:40] for k in set(cmd) - _CMD_KEYS)
         if extra:
-            return {"ok": False, "error": "unknown keys: " + ", ".join(extra)}
+            return _error("unknown keys: " + ", ".join(extra))
         args = cmd.get("args", {})
         if not isinstance(args, dict):
-            return {"ok": False, "error": "args must be an object"}
-        if cmd.get("action") == "ping":
-            if args:  # ping takes none
-                return {"ok": False, "error": "unknown args: "
-                        + ", ".join(sorted(str(k)[:40] for k in args))}
+            return _error("args must be an object")
+        action = cmd.get("action")
+        if not isinstance(action, str) or action not in _ACTION_ARGS:
+            return _error("unknown action")
+        unknown = sorted(str(k)[:40] for k in args if k not in _ACTION_ARGS[action])
+        if unknown:
+            return _error("unknown args: " + ", ".join(unknown))
+        if action == "ping":
             self.pings += 1
-            return {"ok": True, "result": {"pong": True, "greeting": self.greeting,
-                                           "pings": self.pings}}
-        return {"ok": False, "error": "unknown action"}
+            return _ok({"pong": True, "pings": self.pings})
+        if action == "connect":
+            return await self._connect(args)
+        if action == "disconnect":
+            return self._disconnect()
+        if action == "refresh":
+            return self._refresh()
+        if action == "nodes":
+            return await self._nodes(args)
+        return await self._trail(args)
+
+    async def _connect(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Test the token against /api/stats; store it only if that works (R2a). Nothing
+        about the token itself is ever put in a result."""
+        token, token_id = args.get("token"), args.get("token_id")
+        if not validate_token(token):
+            return _error("token must be 20-200 characters of A-Z, a-z, 0-9, _ or -")
+        if not validate_token_id(token_id):
+            return _error("token_id must be a positive integer")
+        url = self.openhop_url
+        try:
+            await asyncio.to_thread(lambda: OpenHopClient(url, token).stats())
+        except OpenHopAuthError as exc:
+            return _error("openHop rejected the token (%s)" % exc)
+        except OpenHopError as exc:
+            return _error("could not reach openHop: %s" % str(exc)[:_ERROR_MAX])
+        try:
+            self.tokens.save(token, token_id)
+        except (TokenStoreError, ValueError) as exc:
+            return _error(str(exc)[:_ERROR_MAX])
+        self._token_gen += 1
+        self._backoff_s = C.UNREACHABLE_BACKOFF_S
+        self.connection.update(state="connected", token_id=token_id, error=None)
+        logger.info("connected to openHop (token id %d)", token_id)
+        self._request_poll()
+        return _ok({"connected": True, "token_id": token_id})
+
+    def _disconnect(self) -> dict[str, Any]:
+        try:
+            self.tokens.clear()
+        except TokenStoreError as exc:
+            return _error(str(exc)[:_ERROR_MAX])
+        self._token_gen += 1
+        self._next_due = None
+        self._poll_requested = False
+        self.connection.update(state="disconnected", token_id=None, error=None,
+                               next_poll=None)
+        logger.info("disconnected from openHop")
+        return _ok({"disconnected": True})
+
+    def _refresh(self) -> dict[str, Any]:
+        if self.connection["state"] == "disconnected":
+            return _error("not connected")
+        if (self._last_poll_mono is not None
+                and self._mono() - self._last_poll_mono < C.REFRESH_MIN_S):
+            return _ok({"polled": False, "reason": "too soon"})
+        self._request_poll()
+        return _ok({"polled": True})
+
+    async def _nodes(self, args: dict[str, Any]) -> dict[str, Any]:
+        query = {**_NODES_DEFAULTS, **args}
+        try:
+            page = await asyncio.to_thread(
+                self.store.nodes_page, query["view"], query["type"], query["offset"],
+                query["limit"], self._clock())
+        except ValueError as exc:
+            return _error(str(exc)[:_ERROR_MAX])
+        return _ok_capped(page, "nodes")
+
+    async def _trail(self, args: dict[str, Any]) -> dict[str, Any]:
+        pubkey = args.get("pubkey")
+        if not isinstance(pubkey, str) or not C.PUBKEY_RE.fullmatch(pubkey.lower()):
+            return _error("pubkey must be 64 hex characters")
+        try:
+            trail = await asyncio.to_thread(self.store.trail, pubkey.lower())
+        except ValueError as exc:
+            return _error(str(exc)[:_ERROR_MAX])
+        return _ok_capped(trail, "points")
 
     def _load_mailbox(self) -> tuple[list[str], dict[str, Any]]:
         """mailbox.json survives restarts, so a command is not run again after one."""
@@ -224,17 +519,40 @@ class Service:
     # ---------------------------------------------------------------- runtime.json
 
     def runtime_payload(self) -> dict[str, Any]:
+        views = self.views
         return {
             "version": __version__,
             "updated_at": self._clock(),
-            "greeting": self.greeting,
-            "pings": self.pings,
-            "problems": list(self.problems),
+            "problems": self.problems,
             "manager": dict(self.manager_info),
+            "connection": {**self.connection, "token_in_config": self.token_in_config},
+            "summary": views["summary"],
+            "census": views["census"],
+            "collisions": views["collisions"],
+            "map": views["map"],
+            "settings": {"map_tiles": self.map_tiles,
+                         "companion_trails": self.companion_trails},
             "mailbox": self._mailbox_payload(),
         }
 
+    def _trim_results(self, now: float) -> None:
+        """Keep mailbox results few, small and recent: runtime.json is rewritten every
+        heartbeat. Oldest go first: past MAILBOX_RESULTS_KEPT, past MAILBOX_RESULTS_MAX_BYTES
+        in total, or older than MAILBOX_RESULT_TTL_S."""
+        def drop_oldest() -> None:
+            cid = next(iter(self.results))
+            del self.results[cid]
+            self._result_at.pop(cid, None)
+        while self.results and now - self._result_at.get(next(iter(self.results)), now) \
+                > C.MAILBOX_RESULT_TTL_S:
+            drop_oldest()
+        while len(self.results) > C.MAILBOX_RESULTS_KEPT:
+            drop_oldest()
+        while self.results and len(json.dumps(self.results)) > C.MAILBOX_RESULTS_MAX_BYTES:
+            drop_oldest()
+
     def write_runtime(self) -> None:
+        self._trim_results(self._clock())
         self._write_json("runtime.json", self.runtime_payload())
 
     def _write_json(self, name: str, payload: dict[str, Any]) -> None:
@@ -255,3 +573,31 @@ class Service:
                     os.unlink(tmp)
                 except OSError:
                     pass
+
+
+def _ok(result: dict[str, Any]) -> dict[str, Any]:
+    return {"ok": True, "result": result}
+
+
+def _error(message: str) -> dict[str, Any]:
+    return {"ok": False, "error": message}
+
+
+def _size(obj: Any) -> int:
+    return len(json.dumps(obj).encode("utf-8"))
+
+
+def _ok_capped(result: dict[str, Any], key: str) -> dict[str, Any]:
+    """{"ok": true, "result"} of at most RESULT_MAX_BYTES (R12): when larger, the list under
+    ``key`` is cut short and the result gets ``"truncated": true``."""
+    entry = _ok(result)
+    if _size(entry) <= C.RESULT_MAX_BYTES:
+        return entry
+    kept: list[Any] = []
+    size = _size(_ok({**result, key: [], "truncated": True}))
+    for item in result[key]:
+        size += _size(item) + 2  # the ", " separator
+        if size > C.RESULT_MAX_BYTES:
+            break
+        kept.append(item)
+    return _ok({**result, key: kept, "truncated": True})

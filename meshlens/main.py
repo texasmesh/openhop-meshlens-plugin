@@ -42,7 +42,7 @@ async def _run(data_dir: Path) -> None:
 
 def _exit(code: int) -> None:
     """Flush logs and leave now, without joining worker threads: one may be blocked in a
-    manager call. State files were already written (atomically)."""
+    manager or openHop call. State files were already written (atomically)."""
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(Exception):
             stream.flush()
@@ -51,7 +51,8 @@ def _exit(code: int) -> None:
 
 def main() -> None:
     """Log to stderr (openHop captures it), run the service, then exit at once. Not
-    asyncio.run(): that waits for the default executor, i.e. for a blocked manager call."""
+    asyncio.run(): that waits for the default executor, i.e. for a blocked manager or
+    openHop call."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     code = 0

@@ -42,3 +42,11 @@ PUBKEY_RE = re.compile(r"^[0-9a-f]{64}$")
 TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{20,200}")           # R2a; use fullmatch, never match
 TOKEN_LIKE_MIN = 32                                       # token_like_in: shorter is not flagged
 TOKEN_FILE_MAX_BYTES = 4096
+STORE_FILE = "meshlens.db"
+MANAGER_CHECK_S = 30.0
+UNREACHABLE_BACKOFF_S = 60.0                              # doubles, capped at the poll interval
+
+# runtime.json is rewritten every heartbeat (SD cards on a Pi): keep mailbox results small
+# and short-lived. The page reads a result within seconds of it appearing.
+MAILBOX_RESULTS_MAX_BYTES = 512 * 1024
+MAILBOX_RESULT_TTL_S = 300.0

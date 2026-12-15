@@ -36,3 +36,31 @@ def test_sigterm_exits_fast_with_a_hanging_manager(openhop):
             proc.kill()
         proc.wait()
         proc.stderr.close()
+
+
+def test_sigterm_exits_fast_with_a_hanging_openhop(openhop, openhop_http):
+    from meshlens.token import TokenStore
+
+    openhop_http.hang["/api/adverts_by_contact_type"] = 60  # the poll is blocked at SIGTERM
+    (openhop.data / "config.json").write_text(json.dumps({"openhop_url": openhop_http.url}))
+    TokenStore(openhop.data).save("a1b2c3d4" * 8, 7)
+    env = {**os.environ, "OPENHOP_PLUGIN_ID": PLUGIN_ID, "OPENHOP_PLUGIN_DATA": str(openhop.data),
+           "OPENHOP_PLUGIN_SOCKET": str(openhop.socket_path),
+           "PYTHONPATH": str(Path(main_module.__file__).parents[1])}
+    proc = subprocess.Popen([sys.executable, "-m", main_module.__name__], env=env,
+                            cwd=openhop.data, stderr=subprocess.PIPE)
+    try:
+        deadline = time.monotonic() + 10
+        while not openhop_http.requests and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert openhop_http.requests, "the service never polled openHop"
+
+        started = time.monotonic()
+        proc.send_signal(signal.SIGTERM)
+        assert proc.wait(timeout=5) == 0
+        assert time.monotonic() - started < 2
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+        proc.stderr.close()
