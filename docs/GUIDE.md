@@ -10,7 +10,7 @@ A plugin is a process. openHop gives it two environment variables: `OPENHOP_PLUG
 
 **Do:** read only those two variables, keep your files under the data directory, and write code you would trust with the repeater's own account. Install only plugins you trust.
 
-**Starter:** `meshlens/main.py` takes the data directory from `OPENHOP_PLUGIN_DATA`; `docs/CONTRACT.md` lists the runtime environment.
+**Starter:** `meshlens/main.py` takes the data directory from `OPENHOP_PLUGIN_DATA`; `docs/DESIGN.md` lists the runtime environment.
 
 ## 2. Config is one file that openHop rewrites whole
 
@@ -18,7 +18,7 @@ Settings live in `<data>/config.json`. When your page saves, openHop writes the 
 
 **Do:** always read the saved config, change it, and save all of it back. Give each command a unique id, run each id once, and keep the processed ids on disk. Write `runtime.json` atomically (write a temp file, then rename).
 
-**Starter:** `ui/js/api.js` (`fetchConfig`, `postConfig`, `sendCmd`) never saves a partial config and waits for a pending `_cmd`; `meshlens/service.py` runs each `_cmd` id once (`mailbox.json`) and writes `runtime.json` atomically. The shapes are in `docs/CONTRACT.md`.
+**Starter:** `ui/js/api.js` (`fetchConfig`, `postConfig`, `sendCmd`) never saves a partial config and waits for a pending `_cmd`; `meshlens/service.py` runs each `_cmd` id once (`mailbox.json`) and writes `runtime.json` atomically. The shapes are in `docs/DESIGN.md`.
 
 ## 3. The plugin-manager socket
 
