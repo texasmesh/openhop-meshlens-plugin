@@ -5,3 +5,5 @@ __pycache__/
 .ruff_cache/
 build/
 dist/
+# local GPU name-search tool, not part of the plugin
+tools/

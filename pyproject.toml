@@ -45,8 +45,8 @@ meshlens = ["data/*"]
 # Read by scripts/catalogue_entry.py for the openHop plugin catalogue entry.
 [tool.openhop-starter]
 repository = "zfouts/openhop-meshlens-plugin"
-category = "utility"
-tags = ["example", "starter"]
+category = "monitoring"
+tags = ["observatory", "channels", "regions", "map", "census", "receive-only"]
 logo = "ui/icon.png"
 
 [tool.pytest.ini_options]
