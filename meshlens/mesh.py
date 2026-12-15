@@ -31,7 +31,7 @@ import math
 import threading
 import time
 from datetime import datetime
-from typing import Any, NamedTuple, Optional
+from typing import Any, Callable, NamedTuple, Optional
 
 from . import constants as C
 from . import names as N
@@ -163,7 +163,8 @@ class Fetched(NamedTuple):
 class MeshPoller:
     """Steps 1-4 of Revision 4's polling, against one Store. Every method is blocking."""
 
-    def __init__(self, store: Any, table: Optional[N.NameTable] = None):
+    def __init__(self, store: Any, table: Optional[N.NameTable] = None,
+                 clock: Callable[[], float] = time.time):
         self.store = store
         store.set_channel_hasher(hash_of)
         self._secrets: dict[str, bytes] = {}
@@ -189,7 +190,7 @@ class MeshPoller:
         self.sweep = N.CandidateSweep(self.sweep_targets, self.compound_inputs,
                                       self.record_found, self.dictionary,
                                       listed=self.table.names_for,
-                                      ready=lambda: self.samples_ready)
+                                      ready=lambda: self.samples_ready, clock=clock)
 
     def _secret(self, name: str) -> bytes:
         secret = self._secrets.get(name)

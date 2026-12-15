@@ -2,8 +2,8 @@
   "schema": 1,
   "id": "meshlens",
   "name": "Mesh Lens",
-  "version": "1.0.0",
-  "description": "Receive-only mesh observatory: new nodes, census history, hop-hash collisions and a node map, from what your repeater has heard.",
+  "version": "1.0.1",
+  "description": "Receive-only mesh observatory: new nodes, census history, hop-hash collisions, a node map, public channel activity and regions, from what your repeater has heard.",
   "runtime": {
     "type": "python",
     "entrypoint": "openhop-meshlens"

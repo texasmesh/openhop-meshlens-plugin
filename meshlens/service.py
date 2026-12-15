@@ -99,7 +99,7 @@ class Service:
         self._result_at: dict[str, float] = {cid: self._clock() for cid in self.results}
 
         self.store = Store(self.data_dir / C.STORE_FILE)
-        self.mesh = MeshPoller(self.store)
+        self.mesh = MeshPoller(self.store, clock=self._clock)
         self.store.ensure_builtin_names(self._clock())
         self.search = NameSearch(self.store, self.mesh.search_targets, self.mesh.record_found,
                                  ready=lambda: self.mesh.samples_ready, clock=self._clock)

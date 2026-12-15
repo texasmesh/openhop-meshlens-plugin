@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openhop-meshlens-plugin"
-version = "1.0.0"
-description = "Receive-only mesh observatory for openHop repeaters: new nodes, census history, hop-hash collisions and a node map"
+version = "1.0.1"
+description = "Receive-only mesh observatory for openHop repeaters: new nodes, census history, hop-hash collisions, a node map, public channels and regions"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

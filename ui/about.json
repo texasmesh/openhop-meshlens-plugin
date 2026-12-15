@@ -2,7 +2,7 @@
   "schema": 1,
   "name": "Mesh Lens",
   "id": "meshlens",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "repository": "zfouts/openhop-meshlens-plugin",
   "summary": "Mesh Lens is a receive-only observatory for an openHop repeater: the nodes it hears, new ones as they appear, a daily census, hop-hash collisions, and a map of the nodes that advertise a position. It reads openHop's own API on this repeater and never transmits on the mesh.",
   "copyright": "Copyright (c) 2026 openhop-meshlens-plugin contributors",
@@ -98,12 +98,12 @@
       "notes": "meshlens/data/tokens.txt: place abbreviations, US postal state codes and mesh words that Mesh Lens combines into compound channel names. Written for this project; not copied from any other project's list. Part of this project, under its license."
     },
     {
-      "name": "Mesh Lens icon",
+      "name": "Mesh Lens logo",
       "version": "",
       "license": "MIT",
-      "url": "https://github.com/zfouts/openhop-meshlens-plugin/blob/main/ui/icon.png",
+      "url": "https://github.com/zfouts/openhop-meshlens-plugin/blob/main/docs/logo.png",
       "kind": "artwork",
-      "notes": "ui/icon.png. Generated programmatically for this project (a stdlib PNG script); no third-party assets. Part of this project, under its license."
+      "notes": "ui/icon.png and docs/logo.png. Provided by the project owner; part of this project, under its license."
     },
     {
       "name": "meshkit",
@@ -190,6 +190,6 @@
   "sbom": {
     "format": "CycloneDX 1.5",
     "components": 12,
-    "url": "https://github.com/zfouts/openhop-meshlens-plugin/releases/download/v1.0.0/sbom.cdx.json"
+    "url": "https://github.com/zfouts/openhop-meshlens-plugin/releases/download/v1.0.1/sbom.cdx.json"
   }
 }
