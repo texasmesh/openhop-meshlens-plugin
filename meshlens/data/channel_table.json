@@ -1,6 +1,6 @@
 {
  "version": 1,
- "count": 7310,
+ "count": 7321,
  "by_hash": {
   "00": [
    "#Asylum",
@@ -69,6 +69,7 @@
    "#poughkeepsie",
    "#prism",
    "#shark",
+   "#spam",
    "#stone"
   ],
   "02": [
@@ -583,7 +584,8 @@
    "#pong",
    "#riders",
    "#rooms",
-   "#tree"
+   "#tree",
+   "#txhillcountry"
   ],
   "13": [
    "#Bakersfield",
@@ -607,6 +609,7 @@
    "#maroon",
    "#newark-mesh",
    "#nine11",
+   "#sagmrs",
    "#satx",
    "#thursday",
    "#today",
@@ -2046,6 +2049,7 @@
    "#modern",
    "#nebraska",
    "#neighbours",
+   "#tws",
    "#westpalmbeach",
    "#wrench"
   ],
@@ -2584,6 +2588,7 @@
    "#midtown-mesh",
    "#milwaukee-mesh",
    "#newyork",
+   "#openbot",
    "#ozarksmesh",
    "#paducah",
    "#san_francisco",
@@ -4571,6 +4576,7 @@
    "#SaintPaul",
    "#Super",
    "#WA",
+   "#aerial",
    "#annarbor",
    "#contact",
    "#fort-wayne",
@@ -4893,6 +4899,7 @@
    "#play",
    "#sc-mesh",
    "#trash",
+   "#us-tx",
    "#vamesh"
   ],
   "a0": [
@@ -5136,6 +5143,7 @@
    "#kettle",
    "#knoxville",
    "#meteor",
+   "#monte",
    "#nerd",
    "#pillow",
    "#pulse",
@@ -5509,6 +5517,7 @@
    "#girl",
    "#group",
    "#mesh-core",
+   "#meshinfo",
    "#nevada",
    "#packetradio",
    "#salt_lake_city",
@@ -6048,6 +6057,7 @@
    "#boss",
    "#chicken",
    "#gulfcoast",
+   "#halow",
    "#ks-mesh",
    "#limesh",
    "#lvmesh",
@@ -7806,6 +7816,7 @@
    "#Style",
    "#VIMesh",
    "#Voyager",
+   "#astronomy",
    "#cb",
    "#cosmos",
    "#drums",

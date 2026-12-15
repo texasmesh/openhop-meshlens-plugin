@@ -7326,3 +7326,17 @@
 #txdot
 #wimberley
 #yo
+
+#! Channels confirmed on the air in Texas by decrypting packets this project's repeater heard
+#! (brute-force and word-list search, 2026-12-15).
+#aerial
+#astronomy
+#halow
+#meshinfo
+#monte
+#openbot
+#sagmrs
+#spam
+#tws
+#txhillcountry
+#us-tx
