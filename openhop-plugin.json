@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "meshlens",
   "name": "Mesh Lens",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Receive-only mesh observatory: new nodes, census history, hop-hash collisions and a node map, from what your repeater has heard.",
   "runtime": {
     "type": "python",

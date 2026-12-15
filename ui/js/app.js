@@ -613,7 +613,7 @@ function buildSettings() {
     h('div', { class: 'field' }, h('label', { for: 'f-poll', text: 'Poll interval (minutes)' }), els.poll, els.pollErr,
       h('p', { class: 'hint', id: 'f-poll-hint', text: 'How often Mesh Lens asks openHop for the adverts it has heard. 1 to 60.' })),
     h('div', { class: 'check' }, els.tiles, h('div', null, h('label', { for: 'f-tiles', text: 'Load OpenStreetMap map tiles' }),
-      h('p', { class: 'hint', id: 'f-tiles-hint', text: 'Draws a street map under the Map tab’s nodes. Your browser then fetches map images from tile.openstreetmap.org, which sends OpenStreetMap your IP address and the area you’re viewing. Off: nodes are drawn on a plain grid.' }))),
+      h('p', { class: 'hint', id: 'f-tiles-hint', text: 'Draws a street map under the Map tab’s nodes. Your browser then fetches map images from tile.openstreetmap.org, which sends OpenStreetMap your IP address, the area you’re viewing and this repeater’s web address (its origin, as OpenStreetMap’s tile policy requires). Off: nodes are drawn on a plain grid.' }))),
     h('div', { class: 'check' }, els.trails, h('div', null, h('label', { for: 'f-trails', text: 'Keep movement trails for companions and sensors (7 days)' }),
       h('p', { class: 'hint', id: 'f-trails-hint', text: 'Companions are usually people’s phones, so a companion’s trail shows where a person went. Off: trails are kept only for repeaters and room servers.' }))),
     h('div', { class: 'actions' }, els.save), els.saveOut);

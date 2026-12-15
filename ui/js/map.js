@@ -101,7 +101,9 @@ function drawMap() {
       for (let tx = Math.floor(P.ox / TILE); tx <= Math.floor((P.ox + W) / TILE); tx++) {
         const wx = ((tx % n2) + n2) % n2;
         const img = h('img', { class: 'tile', src: TILE_HOST + P.z + '/' + wx + '/' + ty + '.png', alt: '', width: TILE, height: TILE,
-          referrerpolicy: 'no-referrer', decoding: 'async', draggable: 'false', on: { error: tileFailed } });
+          // OpenStreetMap's tile policy requires a Referer from browsers; without one it serves an
+          // 'Access blocked' tile. 'origin' sends only scheme://host:port, never the path.
+          referrerpolicy: 'origin', decoding: 'async', draggable: 'false', on: { error: tileFailed } });
         img.style.left = Math.round(tx * TILE - P.ox) + 'px';   // CSSOM with numbers we computed
         img.style.top = Math.round(ty * TILE - P.oy) + 'px';
         tl.append(img); mapSt.tileCount++;

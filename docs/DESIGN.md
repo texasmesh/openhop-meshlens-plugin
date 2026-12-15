@@ -129,7 +129,7 @@ in favour of openHop's documented API.)
 - **R8 Map:** no tiles by default: an SVG equirectangular projection of the visible nodes,
   plus "Open in OpenStreetMap" links (`rel="noopener noreferrer"`). The opt-in setting
   `map_tiles: true` loads `https://tile.openstreetmap.org/{z}/{x}/{y}.png` (the CSP `img-src`
-  adds exactly that host, `referrerpolicy="no-referrer"`). No map library; tiles are plain
+  adds exactly that host, `referrerpolicy="origin"`: OpenStreetMap's tile policy blocks referrer-less browser requests with an "Access blocked" tile, so the page's origin, never its path, is sent). No map library; tiles are plain
   `<img>` elements positioned by our own code.
 - **R9 Trails:** position history is kept by default only for `Repeater` and `Room Server`.
   Companion (`Chat Node`) and `Sensor` trails need `companion_trails: true`, and are then
