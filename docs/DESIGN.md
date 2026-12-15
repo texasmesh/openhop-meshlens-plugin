@@ -201,3 +201,69 @@ taken on the first poll after 00:00 local).
 **Polling:** every `poll_minutes`, for each of the 4 contact types,
 `GET /api/adverts_by_contact_type?contact_type=<t>&hours=720` (30 days). Upsert into the store,
 recompute summary, collisions and map, write runtime. A poll never blocks the heartbeat.
+
+---
+
+## Revision 2 (draft for threat-model delta): Channels and Regions
+
+Owner request: Mesh Lens also shows **decrypted channel names** and **regions that have been
+seen**, both neighbour-declared and on real traffic. These features come forward from 1.1 into
+1.0. Two new tabs: **Channels**, **Regions**.
+
+### Channels (discovery)
+
+- Source: `GET /api/filtered_packets?type=5` (group text) via meshkit `iter_group_text`,
+  polled with the adverts.
+- Per channel hash byte: counts per day, first and last heard. That holds for every hash
+  heard, named or not.
+- Names come from testing candidates with meshkit `channels.decrypt_group_text` (MeshCore
+  hashtag key = `sha256("#name")[:16]`). Candidates:
+  - a built-in list (`#test #bot #emergency #weather #wardriving #general #local`, as OpenBot);
+  - names the operator adds on the page;
+  - `#tags` found inside text decrypted under an already-confirmed name.
+  A name is **confirmed** once its key decrypts ≥ 2 distinct packets (MAC + valid UTF-8 +
+  `name: text` shape). Unconfirmed hashes show as `?a3`.
+- New candidates are tested against openHop's retained packets (≤ 31 days), so Mesh Lens keeps
+  **no ciphertext samples** of its own.
+- **Message text is never stored, logged or shown**: decrypted text is used only for the
+  validity check and `#tag` extraction, then dropped. Stored per confirmed channel: name,
+  hash byte, confirmed_at, counts. No senders are kept.
+- Private channels can't be named (their keys aren't derivable) and stay as hash-only counts.
+
+### Regions
+
+1. **Neighbour-declared**: `GET /api/neighbor_scopes` (one row per queried neighbour:
+   `scopes` comma-separated, `responded_at`, `status`) plus `served` (this node's own scopes).
+   Shown as region → which neighbours serve it, and whether this node serves it too.
+2. **Seen on traffic**: openHop doesn't return packet headers in lists, so Mesh Lens samples
+   them. Per poll, for up to N = 20 group-text and advert packets not yet sampled, it calls
+   `GET /api/packet_by_hash?packet_hash=<16 hex>` and parses the header (meshkit, ported from
+   OpenBot `frames.decode_frame_header`) for transport codes. Each code is tested against
+   candidate region keys (`sha256(canonical "#name")[:16]`, HMAC over `type | payload`,
+   first 2 bytes). Candidates are the neighbour-declared names, the served names and
+   operator-added names. A region is **verified** only by OpenBot's rule (≥ 3 distinct
+   packets, plus a Poisson test against chance matches over all scoped packets sampled).
+   The page shows the share of sampled traffic with no region.
+
+### New openHop endpoints (allowlist additions, GET only)
+
+`/api/filtered_packets` (`type=5` and `type=4`, limit ≤ 1000), `/api/packet_by_hash` (one
+16-hex packet_hash), `/api/neighbor_scopes`.
+
+### meshkit 0.2
+
+It adds `frames` (header decode incl. transport codes, `region_key`, `transport_code`) ported
+from OpenBot `frames.py`, with shared test vectors and the parity check extended. It is vendored
+into Mesh Lens (as in Mesh Bridge and Channel Archive).
+
+### Open questions for the threat-model delta
+
+1. Decryption inside Mesh Lens (an observatory the operator may not think of as reading
+   chat): is "text never stored" enough, or should channel discovery be an opt-in setting?
+2. `#tag` harvesting from decrypted text: abuse (a flood of fake tags making us test many keys;
+   tags revealing obscure "private-ish" hashtag names on the page)?
+3. `packet_by_hash` sampling: rate, size, and whether `raw_packet`/`payload` returned for any
+   packet type (incl. DMs) changes the token's exposure profile, given we only parse headers.
+4. Showing region and channel names (mesh-sourced strings in neighbour scopes) on the page:
+   any new XSS or spoofing angles beyond R6/R7?
+5. Anything about confirming names against openHop's 31 days of retained packets.
