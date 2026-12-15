@@ -5,14 +5,34 @@
  * checked against the service's own patterns first, and the sparkline SVG is built from numbers
  * alone. Message text never exists on this page (DESIGN.md L1, L2, L10). */
 
-const CH_NAME = /^#[a-z0-9_-]{1,31}$/;          // L2: what a name can be
-const CH_MASKED = /^#[a-z0-9_-]{1,8}…$/;        // L2: a name hidden until the operator reveals it
+const CH_NAME = /^#[A-Za-z0-9_-]{1,31}$/;        // L2: what a name can be
+const CH_MASKED = /^#[A-Za-z0-9_-]{1,8}…$/;        // L2: a name hidden until the operator reveals it
 const CH_HASH = /^[0-9a-f]{2}$/;
 const chShow = () => (window.innerWidth <= 640 ? 8 : 25);   // rows before "Show all"; cards are tall
 const SPARK_DAYS = 30;
 const CH_STATE = { confirmed: ['ok', 'Confirmed'], candidate: ['warn', 'Candidate'], unnamed: ['', 'Unnamed'] };
-const CH_SOURCE = { builtin: 'Built-in', operator: 'Added by you', tag: 'Found in chat' };
+const CH_SOURCE = { builtin: 'Built-in', operator: 'Added by you', tag: 'Found in chat', list: 'Name list', region: 'From a region name', search: 'Short-name search' };
 
+/* Discovery status: why names appear, and how far the short-name search has got. Every part is
+ * optional, so an older service that sends neither shows nothing. The bar is SVG built from numbers. */
+function discovery(d) {
+  const s = d.search, pct = s && s.total ? Math.min(100, s.done / s.total * 100) : 0;
+  const pctText = pct > 0 && pct < 1 ? 'under 1%' : Math.floor(pct) + '%';
+  const lines = [];
+  if (d.table) lines.push(h('p', { class: 'small', text: 'Trying ' + fmtN(d.table) + ' names from the built-in list, plus region names.' }));
+  if (s) {
+    const done = s.state === 'done', run = s.state === 'running';
+    const text = done ? 'Short-name search finished, found ' + fmtN(s.found) + '.'
+      : !run ? 'Short-name search has not started yet.'
+        : s.length === 5 ? 'Short-name search: all names up to 4 characters checked; now 5 characters, ' + pctText + ' done' + (s.found ? ', found ' + fmtN(s.found) + ' so far.' : '.')
+          : 'Short-name search: checking names up to 4 characters, ' + pctText + ' done' + (s.found ? ', found ' + fmtN(s.found) + ' so far.' : '.');
+    lines.push(h('p', { class: 'small', text }));
+    if (run) lines.push(svg('svg', { class: 'progbar', width: '100%', height: 8, viewBox: '0 0 100 8', preserveAspectRatio: 'none', role: 'img' },
+      svg('title', { text: 'Short-name search, ' + pctText + ' of ' + s.length + '-character names tried' }),
+      svg('rect', { class: 'bar-un', x: 0, y: 0, width: 100, height: 8 }), pct > 0 && svg('rect', { class: 'bar-sc', x: 0, y: 0, width: Math.max(pct, 1), height: 8 })));
+  }
+  return lines.length ? h('div', { class: 'disc' }, h('h3', { class: 'sub-title', text: 'How names are found' }), lines) : null;
+}
 function cleanChannel(c) {
   if (!isObj(c) || typeof c.hash !== 'string' || !CH_HASH.test(c.hash)) return null;
   const hidden = c.hidden === true;
@@ -31,7 +51,9 @@ function chanData() {
   const c = sub('channels'), r = isObj(c.retest) ? c.retest : {}, cand = isObj(c.candidates) ? c.candidates : {};
   const list = (Array.isArray(c.list) ? c.list : []).slice(0, 256).map(cleanChannel).filter(Boolean)
     .sort((a, b) => (a.hidden - b.hidden) || (b.p7 - a.p7) || ((b.last || 0) - (a.last || 0)));
-  return { tags: c.tags_enabled === true, list,
+  const s = isObj(c.search) ? c.search : null, t = isObj(c.table) ? c.table : null;
+  const search = s && ['idle', 'running', 'done'].includes(s.state) ? { state: s.state, done: int0(s.done), total: int0(s.total), length: s.length === 5 ? 5 : 4, found: int0(s.found) } : null;
+  return { tags: c.tags_enabled === true, list, search, table: t && int0(t.names) > 0 ? int0(t.names) : null,
     retest: { state: ['pending', 'running'].includes(r.state) ? r.state : 'idle', next_at: numOr(r.next_at) },
     operator: (Array.isArray(cand.operator) ? cand.operator : []).map(cleanChanName).filter(Boolean).slice(0, 100), pending: int0(cand.pending) };
 }
@@ -82,18 +104,19 @@ let chanMenu = null, chanAsk = null, chanBusy = null, chanMsg = null, chanAll = 
 
 function buildChannels() {
   els.chanStats = h('div');
+  els.chanDisc = h('div');
   els.chanBody = h('div');
   els.chanMsg = h('p', { class: 'result', role: 'status', tabindex: -1 });
-  const add = addForm('chan', 'Channel name', 'A # followed by 1 to 31 letters, numbers, hyphens or underscores, like #weather. Mesh Lens checks it against what it heard in the last 31 days.', 'Add name', addChannel);
+  const add = addForm('chan', 'Channel name', 'A # followed by 1 to 31 letters, numbers, hyphens or underscores, like #weather. Capitals matter: #LongFast and #longfast are different channels. Mesh Lens checks it against what it heard in the last 31 days.', 'Add name', addChannel);
   els.chanInput = add.input; els.chanErr = add.err; els.chanAddBtn = add.button;
   els.chanPending = h('div', { role: 'status' });
   els.chanChips = h('div');
   els.chanAddMsg = h('p', { class: 'result', role: 'status', tabindex: -1 });
   tabPanels.channels.append(
-    panel('chan', 'Channels', 'Public hashtag channels heard by this repeater. Mesh Lens only counts them; it never keeps what people say.', els.chanStats, els.chanBody, els.chanMsg),
+    panel('chan', 'Channels', 'Public hashtag channels heard by this repeater. Mesh Lens only counts them; it never keeps what people say.', els.chanStats, els.chanDisc, els.chanBody, els.chanMsg),
     panel('chanadd', 'Add a channel name to look for', 'Public channels are named by a hashtag, but a packet carries only a one-byte hash of it. Mesh Lens can name a channel only by trying names against what it heard.',
       add.form, els.chanPending, els.chanAddMsg, els.chanChips,
-      note('info', null, 'Private channels can’t be named. They stay as ?xx, the first byte of their key hash, and several channels can share one.')));
+      note('info', null, 'Private channels can’t be named. They stay as ?xx, the first byte of their key hash, and several channels can share one. Hashtag channels with an uncommon or long name may also stay unnamed; adding the name here finds them.')));
   document.addEventListener('click', (e) => { if (chanMenu && !(e.target instanceof Element && e.target.closest('.rowact'))) { chanMenu = null; chanAsk = null; drawChannels(); } });
 }
 
@@ -103,6 +126,7 @@ function drawChannels() {
   const named = d.list.filter((x) => x.state === 'confirmed').length;
   rebuild(els.chanStats, d.list.length && h('div', { class: 'stats' }, stat(fmtN(d.list.length), 'channels heard'), stat(fmtN(named), 'with a confirmed name'),
     stat(fmtN(d.list.filter((x) => x.state === 'unnamed').length), 'unnamed'), stat(fmtN(d.list.reduce((a, x) => a + x.p24, 0)), 'packets in 24 h')));
+  rebuild(els.chanDisc, up && discovery(d));
   if (!up) rebuild(els.chanBody, h('p', { class: 'muted loading-block', text: rtState === 'loading' ? 'Loading…' : 'Channels appear once the Mesh Lens service is running.' }));
   else if (!d.list.length) rebuild(els.chanBody, empty('No channels heard yet', c.state === 'connected'
     ? 'A channel shows up here the first time your repeater hears a public group message on it.' : 'Mesh Lens fills this in once it’s connected to openHop.',
@@ -176,7 +200,7 @@ async function chanCmd(hash, action, args, okMsg) {
 }
 async function addChannel(input, err) {
   if (addBusy) return;
-  let v = input.value.trim().toLowerCase();
+  let v = input.value.trim();
   if (v && v[0] !== '#') v = '#' + v;
   const d = chanData();
   const msg = !v || v === '#' ? 'Enter a channel name, like #weather.' : !CH_NAME.test(v) ? 'Use a # followed by 1 to 31 letters, numbers, hyphens or underscores, like #weather.'
