@@ -39,3 +39,6 @@ CENSUS_RUNTIME_DAYS = 90
 PAGE_LIMIT_MAX = 200
 RESULT_MAX_BYTES = 256 * 1024
 PUBKEY_RE = re.compile(r"^[0-9a-f]{64}$")
+TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{20,200}")           # R2a; use fullmatch, never match
+TOKEN_LIKE_MIN = 32                                       # token_like_in: shorter is not flagged
+TOKEN_FILE_MAX_BYTES = 4096
