@@ -252,7 +252,8 @@ def main(argv: list[str] | None = None) -> int:
             word_errors, header = check_words(words, curated)
             if not word_errors and have_sources \
                     and header["sources"] == sources_of(web2, proper) \
-                    and build_words(web2, proper, curated) != words.read_bytes():
+                    and gzip.decompress(build_words(web2, proper, curated)) \
+                    != gzip.decompress(words.read_bytes()):
                 word_errors.append(f"{words.name} is not what its sources build; run "
                                    "scripts/make_channel_table.py and commit it")
             if not word_errors:

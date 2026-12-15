@@ -524,4 +524,6 @@ def test_make_channel_table_rebuilds_the_same_dictionary(tmp_path):
     out = subprocess.run([sys.executable, str(script), "--table", str(tmp_path / "t.json"),
                           "--words", str(words)], capture_output=True, text=True)
     assert out.returncode == 0, out.stdout + out.stderr
-    assert words.read_bytes() == (N.DATA_DIR / C.WORDS_FILE).read_bytes()
+    # Compare the content, not the gzip bytes: zlib builds differ between Pythons.
+    assert gzip.decompress(words.read_bytes()) == \
+        gzip.decompress((N.DATA_DIR / C.WORDS_FILE).read_bytes())
