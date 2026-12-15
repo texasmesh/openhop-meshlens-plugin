@@ -1,8 +1,9 @@
 """The service: reads config.json, answers its `_cmd` mailbox, polls openHop, writes runtime.json.
 
-Four loops share one asyncio event loop: the config poll, the heartbeat, the plugin manager
-check and the openHop poller. Everything that can block (the manager socket, openHop's HTTP
-API, the SQLite store) runs in a thread, so nothing can delay the heartbeat. See
+Five loops share one asyncio event loop: the config poll, the heartbeat, the plugin manager
+check, the openHop poller and the short-name search (Revision 5, N4). Everything that can
+block (the manager socket, openHop's HTTP API, the SQLite store, a search slice) runs in a
+thread, so nothing can delay the heartbeat. See
 docs/DESIGN.md (Revision 1) and docs/CONTRACT.md for every file shape.
 
 The openHop API token is administrator-equivalent (R2, R4). It is read from the token file
@@ -28,6 +29,7 @@ from . import analytics
 from . import constants as C
 from .manager import ManagerError, PluginManager, manager_socket
 from .mesh import MeshPoller, canonical_region, valid_channel_name
+from .names import NameSearch, pause_after
 from .openhop import OpenHopAuthError, OpenHopClient, OpenHopError, check_openhop_url
 from .store import Store
 from .token import (
@@ -49,7 +51,7 @@ _ACTION_ARGS = {"ping": (), "connect": ("token", "token_id"), "disconnect": (),
                 "reveal": ("name", "hash"), "add_region": ("name",),
                 "remove_region": ("name",)}
 _HASH_RE = re.compile(r"[0-9a-f]{2}")  # use fullmatch
-_CHANNEL_NAME_ERROR = "name must be # and 1-31 of a-z, 0-9, _ or -"
+_CHANNEL_NAME_ERROR = "name must be # and 1-31 of A-Z, a-z, 0-9, _ or -"
 _REGION_NAME_ERROR = "name must be 1-30 of a-z, 0-9, _ or -, with an optional leading #"
 _ERROR_MAX = 120
 
@@ -97,6 +99,8 @@ class Service:
         self.store = Store(self.data_dir / C.STORE_FILE)
         self.mesh = MeshPoller(self.store)
         self.store.ensure_builtin_names(self._clock())
+        self.search = NameSearch(self.store, self.mesh.search_targets, self.mesh.record_found,
+                                 clock=self._clock)
         self.tokens = TokenStore(self.data_dir)
         self.views = _empty_views()  # replaced whole (never mutated) after each recompute
         self.connection: dict[str, Any] = {
@@ -132,13 +136,17 @@ class Service:
         await self.reload_config()
         loops = [asyncio.create_task(coro) for coro in
                  (self._config_loop(), self._heartbeat_loop(), self._manager_loop(),
-                  self._poll_loop())]
+                  self._poll_loop(), self._search_loop())]
         await self._stop.wait()
         for task in loops:
             task.cancel()
         # A manager or openHop call still blocked in its thread is abandoned, not awaited:
         # the process exits right after (see main.py).
         await asyncio.gather(*loops, return_exceptions=True)
+        try:
+            await asyncio.to_thread(self.search.save)  # keep the search's progress
+        except Exception:
+            logger.exception("could not save the short-name search progress")
         self.write_runtime()
 
     def stop(self) -> None:
@@ -163,6 +171,22 @@ class Service:
         while not self._stop.is_set():
             self.write_runtime()
             await self._sleep(C.RUNTIME_HEARTBEAT_S)
+
+    async def _search_loop(self) -> None:
+        """N4: one slice (<= SEARCH_SLICE_S) in a thread, then a sleep of three times as
+        long, so the search uses at most SEARCH_DUTY of one core. Idle (nothing heard and
+        unnamed with samples, or finished): check again every SEARCH_IDLE_S."""
+        while not self._stop.is_set():
+            start = time.perf_counter()
+            try:
+                worked = await asyncio.to_thread(self.search.run_slice)
+            except Exception:
+                logger.exception("short-name search slice failed")
+                worked = False
+            if worked:
+                await self._sleep(pause_after(time.perf_counter() - start))
+            else:
+                await self._sleep(C.SEARCH_IDLE_S)
 
     async def _manager_loop(self) -> None:
         """Ask openHop's plugin manager for our own status, every MANAGER_CHECK_S."""
@@ -671,7 +695,9 @@ class Service:
                 "retest": {"state": state, "next_at": next_at},
                 "list": views["channels"],
                 "candidates": {"operator": views.get("operator_names", []),
-                               "pending": pending, "total": views.get("names_total", 0)}}
+                               "pending": pending, "total": views.get("names_total", 0)},
+                "search": self.search.status(),
+                "table": {"names": self.mesh.table.count}}
 
     def _regions_block(self, views: dict[str, Any]) -> dict[str, Any]:
         reg = views["regions"]

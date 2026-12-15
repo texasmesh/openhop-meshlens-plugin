@@ -157,6 +157,7 @@ def summary(nodes, now: float) -> dict:
 # ---------------------------------------------------------------- channels and regions
 
 _VOWELS = set("aeiouy")
+_MASKED_SOURCES = ("tag", "search")  # L2, N6
 
 
 def looks_random(name: str) -> bool:
@@ -198,8 +199,9 @@ def window_sum(by_day: dict, now: float, days: int) -> int:
 
 def channels_view(rows: dict, now: float) -> list:
     """runtime `channels.list` (Revision 4): one entry per hash byte heard (or confirmed by
-    a retest), named by its best name. L2: harvested names that are long or random-looking
-    are masked until revealed; a hidden row has no name."""
+    a retest), named by its best name. L2/N6: harvested and searched names that are long or
+    random-looking are masked until revealed (list and region names never are); a hidden
+    row has no name."""
     by_hash: dict = {}
     for n in rows["names"]:
         by_hash.setdefault(n["hash"], []).append(n)
@@ -220,7 +222,8 @@ def channels_view(rows: dict, now: float) -> list:
         best = conf[0] if conf else (cand[0] if cand else None)
         state = "unnamed" if best is None else best["state"]
         hidden = h in hidden_hashes or bool(best and best["hidden"])
-        mask = bool(best and not hidden and best["source"] == "tag" and not best["revealed"]
+        mask = bool(best and not hidden and best["source"] in _MASKED_SOURCES
+                    and not best["revealed"]
                     and (len(best["name"]) > MASK_LEN or looks_random(best["name"])))
         name = None
         if best is not None and not hidden:

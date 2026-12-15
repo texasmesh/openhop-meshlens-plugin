@@ -66,6 +66,22 @@
   ],
   "software": [
     {
+      "name": "cffi",
+      "version": "2.1.1",
+      "license": "MIT-0",
+      "url": "https://github.com/python-cffi/cffi",
+      "kind": "library",
+      "notes": "Foreign Function Interface for Python calling C code."
+    },
+    {
+      "name": "Mesh Lens channel name list",
+      "version": "",
+      "license": "MIT",
+      "url": "https://github.com/zfouts/openhop-meshlens-plugin/blob/main/meshlens/data/channel_names.txt",
+      "kind": "data",
+      "notes": "meshlens/data/channel_names.txt and the table made from it (channel_table.json): about 7,300 hashtag channel names Mesh Lens tries against the channel hashes it hears. Written for this project (mesh, radio, community, emergency and ham terms, US states and postal codes, common words, in common casings); not copied from any other project's list. City names and their ranking are US Census Bureau population facts (public domain). Part of this project, under its license."
+    },
+    {
       "name": "Mesh Lens icon",
       "version": "",
       "license": "MIT",
@@ -74,12 +90,60 @@
       "notes": "ui/icon.png. Generated programmatically for this project (a stdlib PNG script); no third-party assets. Part of this project, under its license."
     },
     {
+      "name": "meshkit",
+      "version": "0.2.0",
+      "license": "MIT",
+      "url": "https://github.com/zfouts/openhop-meshkit",
+      "kind": "vendored-code",
+      "notes": ""
+    },
+    {
       "name": "Michroma",
       "version": "",
       "license": "OFL-1.1",
       "url": "https://github.com/googlefonts/Michroma-font",
       "kind": "font",
       "notes": "Page and panel titles (ui/fonts/Michroma-Regular.ttf). Copyright 2011 The Michroma Project Authors."
+    },
+    {
+      "name": "openhop_core",
+      "version": "1.1.4",
+      "license": "MIT",
+      "url": "https://github.com/openhop-dev/openhop-core/",
+      "kind": "library",
+      "notes": "A Python MeshCore library with SPI LoRa radio support"
+    },
+    {
+      "name": "pycparser",
+      "version": "3.12",
+      "license": "BSD-3-Clause",
+      "url": "https://github.com/eliben/pycparser",
+      "kind": "library",
+      "notes": "C parser in Python"
+    },
+    {
+      "name": "pycryptodome",
+      "version": "4.8.0",
+      "license": "BSD-2-Clause AND Unlicense AND MIT",
+      "url": "https://www.pycryptodome.org",
+      "kind": "library",
+      "notes": "Self-contained cryptographic library for Python, classical and post-quantum"
+    },
+    {
+      "name": "PyNaCl",
+      "version": "1.6.2",
+      "license": "Apache-2.0",
+      "url": "https://github.com/pyca/pynacl",
+      "kind": "library",
+      "notes": "Python binding to the Networking and Cryptography (NaCl) library"
+    },
+    {
+      "name": "PyYAML",
+      "version": "6.0.5",
+      "license": "MIT",
+      "url": "https://github.com/yaml/pyyaml",
+      "kind": "library",
+      "notes": "YAML parser and emitter for Python"
     }
   ],
   "license_texts": [
@@ -109,7 +173,7 @@
   "disclaimer": "Mesh Lens is open-source software under the MIT license, provided as is, with no warranty, and we aren't responsible for what happens when you run it. We test it and run it ourselves, but we're human: mistakes happen, and any software can have bugs or security holes nobody has found yet. openHop plugins aren't sandboxed. They run with your repeater's full permissions, so do your own checks before you install anything. If you install plugins from a catalogue, whoever controls it decides what your repeater installs, so only use one run by someone you trust. We're not affiliated with or endorsed by the openHop project.",
   "sbom": {
     "format": "CycloneDX 1.5",
-    "components": 2,
+    "components": 10,
     "url": "https://github.com/zfouts/openhop-meshlens-plugin/releases/download/v1.0.0/sbom.cdx.json"
   }
 }

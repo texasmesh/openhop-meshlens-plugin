@@ -7,6 +7,11 @@ row tuples of one poll (or one retest page) and is handed to meshkit's
 ``raw_packet`` from /api/packet_by_hash is decoded for its transport codes and dropped.
 Nothing here logs a payload, a raw packet, a tag or a name taken from the mesh.
 
+Revision 5 (N1-N6) adds candidate names that are never stored until they open a packet:
+the bundled name table and names derived from region names (``names.py``), tried against
+each poll's rows, the in-memory sample buffer (N5) and the history retest; and the
+short-name search, which ``names.NameSearch`` runs against the sample buffer.
+
 Every row is counted once per packet_hash: openHop logs relay copies and duplicates as
 rows of their own with the same hash. Hashes counted in the last DEDUPE_WINDOW_S are kept
 with the read cursor (store poll_state), so the cursor's 1 s overlap and late duplicates
@@ -17,11 +22,13 @@ from __future__ import annotations
 
 import logging
 import math
+import threading
 import time
 from datetime import datetime
 from typing import Any, NamedTuple, Optional
 
 from . import constants as C
+from . import names as N
 from ._vendor.meshkit import channels, frames
 from ._vendor.meshkit import openhop as mk_openhop
 from .openhop import OpenHopError, OpenHopReportedError
@@ -42,8 +49,8 @@ def day_of(ts: float) -> str:
 # ---------------------------------------------------------------- names (L2, L6)
 
 def valid_channel_name(name: Any) -> bool:
-    """L2/L11: ``#`` and 1-31 of ``[a-z0-9_-]``, exactly as given (the key hashes the
-    name as typed, so nothing is lowercased for the operator)."""
+    """L11/N1: ``#`` and 1-31 of ``[A-Za-z0-9_-]``, exactly as given (the key hashes the
+    name as typed: ``#LongFast`` and ``#longfast`` are different channels)."""
     return type(name) is str and C.CHANNEL_NAME_RE.fullmatch(name) is not None
 
 
@@ -150,31 +157,99 @@ class Fetched(NamedTuple):
 class MeshPoller:
     """Steps 1-4 of Revision 4's polling, against one Store. Every method is blocking."""
 
-    def __init__(self, store: Any):
+    def __init__(self, store: Any, table: Optional[N.NameTable] = None):
         self.store = store
         store.set_channel_hasher(hash_of)
         self._secrets: dict[str, bytes] = {}
+        self._hashes: dict[str, int] = {}
         self.retest_running = False
         self.last_sampled = 0
         self.served: list[str] = []
         self.declared: dict[str, list[dict]] = {}  # region -> neighbours, last poll
+        self.table = table if table is not None else N.NameTable.load()  # N2
+        self.samples = N.SampleBuffer()                                  # N5, memory only
+        self._tried: dict[str, set[str]] = {}  # sample packet_hash -> unstored names tried
+        self._names_lock = threading.Lock()
+        self.heard: frozenset[int] = frozenset()
+        self.unnamed: frozenset[int] = frozenset()  # heard, no confirmed name (N4)
+        self.refresh_names()
 
     def _secret(self, name: str) -> bytes:
         secret = self._secrets.get(name)
         if secret is None:
-            if len(self._secrets) > 4 * C.CANDIDATES_MAX:
+            if len(self._secrets) > 4 * C.CANDIDATES_MAX + self.table.count:
                 self._secrets.clear()
             secret = self._secrets[name] = channels.hashtag_secret(name)
         return secret
 
-    def _probe(self, name: str, payload_hex: str, harvest: bool) -> tuple[bool, list[str]]:
-        """L1: the only place a payload is decrypted, and only through meshkit's probe."""
+    def _hash(self, name: str) -> int:
+        h = self._hashes.get(name)
+        if h is None:
+            if len(self._hashes) > 4 * C.CANDIDATES_MAX:
+                self._hashes.clear()
+            h = self._hashes[name] = hash_of(name)
+        return h
+
+    def _probe(self, name: str, payload: Any, harvest: bool) -> tuple[bool, list[str]]:
+        """L1: the only place a payload is decrypted, and only through meshkit's probe.
+        ``payload`` is hex (a row) or bytes (a sample)."""
         try:
             secret = self._secret(name)
         except ValueError:
             return False, []
-        return channels.probe_group_text(secret, bytes.fromhex(payload_hex),
-                                         harvest_tags=harvest)
+        if isinstance(payload, str):
+            payload = bytes.fromhex(payload)
+        return channels.probe_group_text(secret, payload, harvest_tags=harvest)
+
+    # ---- Revision 5: which hashes are heard and unnamed, and the unstored candidates
+
+    def refresh_names(self) -> None:
+        """Re-read the heard and the confirmed hash bytes (after anything that stores)."""
+        with self._names_lock:
+            heard, named = self.store.channel_hash_sets()
+            self.heard, self.unnamed = frozenset(heard), frozenset(heard - named)
+
+    def derived(self, heard: Any, stored: Any) -> dict[int, list[tuple[str, str]]]:
+        """N2/N3: {hash byte: [(name, source)]} for the bytes in ``heard``: names derived
+        from every known region (source ``region``), then the name table's (``list``),
+        each once, leaving out names in ``stored`` (they are probed as stored names)."""
+        out: dict[int, list[tuple[str, str]]] = {}
+        seen = set(stored)
+        for region in self.store.region_names():
+            for name in N.region_derived(region):
+                h = self._hash(name)
+                if h in heard and name not in seen:
+                    seen.add(name)
+                    out.setdefault(h, []).append((name, N.SOURCE_REGION))
+        for h in heard:
+            for name in self.table.names_for(h):
+                if name not in seen:
+                    seen.add(name)
+                    out.setdefault(h, []).append((name, N.SOURCE_LIST))
+        return out
+
+    def _sweep(self, derived: dict, pool: dict, passes: list, sources: dict) -> None:
+        """Probe each unstored candidate once against each sample with its hash byte (N5).
+        ``pool`` {byte: [(packet_hash, ts, payload)]}."""
+        for h, cands in derived.items():
+            for packet_hash, ts, payload in pool.get(h, ()):
+                tried = self._tried.setdefault(packet_hash, set())
+                for name, source in cands:
+                    if name in tried:
+                        continue
+                    tried.add(name)
+                    if self._probe(name, payload, False)[0]:
+                        passes.append((name, packet_hash, ts))
+                        sources[name] = source
+
+    def search_targets(self, now: float) -> dict:
+        """N4: the samples of the heard, still-unnamed hash bytes."""
+        return self.samples.snapshot(self.unnamed, now)
+
+    def record_found(self, passes: list, sources: dict, now: float) -> None:
+        """N4: names the search opened a sample with (stored from their first pass, N5)."""
+        self.store.confirm(passes, now, sources)
+        self.refresh_names()
 
     # ---- step 1 (and the neighbour scopes of step 3): read everything first
 
@@ -251,9 +326,12 @@ class MeshPoller:
         names_by_hash = self.store.channel_names_by_hash()
         known = {n for names in names_by_hash.values() for n in names}
         group_rows, scoped_rows, passes, tags = [], [], [], []
+        polled: set[int] = set()
         for row in fetched.rows.get(C.PAYLOAD_GRP_TXT, []):
             h = int(row.payload[:2], 16)
             group_rows.append((h, row.ts, day_of(row.ts)))
+            polled.add(h)
+            self.samples.add(h, row.hash, row.ts, bytes.fromhex(row.payload), now)
             for name in names_by_hash.get(h, ()):
                 ok, found = self._probe(name, row.payload, harvest_tags)
                 if not ok:
@@ -264,6 +342,15 @@ class MeshPoller:
                             and C.CHANNEL_NAME_RE.fullmatch(tag)):
                         tags.append(tag)
                         known.add(tag)
+        # N2/N3/N5: unstored candidates against the sample buffer (which now holds this
+        # poll's newest rows), each name once per sample; older rows are the retest's.
+        # Tags harvested just now count as known: they are tag candidates.
+        sources: dict[str, str] = {}
+        derived = self.derived(self.heard | polled, known)
+        self.samples.prune(now)
+        self._sweep(derived, self.samples.snapshot(derived, now), passes, sources)
+        kept = self.samples.packet_hashes()
+        self._tried = {p: v for p, v in self._tried.items() if p in kept}
         for ptype in (C.PAYLOAD_GRP_TXT, C.PAYLOAD_ADVERT):
             for row in fetched.rows.get(ptype, []):
                 if row.own:
@@ -273,7 +360,9 @@ class MeshPoller:
                 elif row.route in _UNSCOPED_ROUTES:
                     scoped_rows.append((day_of(row.ts), False))
         cursors = {k: v for k, v in fetched.cursors.items() if v.get("ts") is not None}
-        out = self.store.record_packets(group_rows, scoped_rows, passes, tags, cursors, now)
+        out = self.store.record_packets(group_rows, scoped_rows, passes, tags, cursors, now,
+                                        sources)
+        self.refresh_names()
         if fetched.scopes is not None:
             self._apply_scopes(fetched.scopes, now)
         return out
@@ -338,8 +427,29 @@ class MeshPoller:
     # ---- step 4: retest pending names against openHop's retained packets (L4)
 
     def retest_due(self, now: float) -> tuple[list, Optional[float]]:
+        """(pending [(name, hash, source)], the last retest). Pending: stored candidates
+        added since the last retest (source None), and (N5) list and region candidates of
+        heard hash bytes not retested yet (a list name per hash byte and table, a region
+        name by name)."""
         last = _number(self.store.get_state("retest"))
-        return self.store.pending_names(last), last
+        pending = [(n, h, None) for n, h in self.store.pending_names(last)]
+        done_hashes, done_names = self._retested()
+        stored = {n for names in self.store.channel_names_by_hash().values() for n in names}
+        for h, cands in self.derived(self.heard, stored).items():
+            for name, source in cands:
+                if (name not in done_names if source == N.SOURCE_REGION
+                        else h not in done_hashes):
+                    pending.append((name, h, source))
+        return pending, last
+
+    def _retested(self) -> tuple[set, set]:
+        mark = self.store.get_state("retest_derived")
+        if not isinstance(mark, dict):
+            return set(), set()
+        hashes = mark.get("hashes") if mark.get("table") == self.table.digest else None
+        names = mark.get("names")
+        return (set(hashes) if isinstance(hashes, list) else set(),
+                set(names) if isinstance(names, list) else set())
 
     def retest(self, client: Any, now: float) -> int:
         """One backward scan, at most hourly, only when names are pending. Returns the
@@ -347,9 +457,18 @@ class MeshPoller:
         pending, last = self.retest_due(now)
         if not pending or (last is not None and now - last < C.RETEST_MIN_S):
             return 0
-        self.store.set_state("retest", now)  # set first: a failed scan waits an hour too
+        # Set first: a failed scan waits an hour too, and its names count as retested.
+        done_hashes, done_names = self._retested()
+        regions = {n for r in self.store.region_names() for n in N.region_derived(r)}
+        self.store.set_state("retest", now)
+        self.store.set_state("retest_derived", {
+            "table": self.table.digest,
+            "hashes": sorted(done_hashes | {h for _, h, s in pending if s == N.SOURCE_LIST}),
+            "names": sorted((done_names & regions)
+                            | {n for n, _, s in pending if s == N.SOURCE_REGION})})
         by_hash: dict[int, list[str]] = {}
-        for name, h in pending:
+        sources = {n: s for n, _, s in pending if s is not None}
+        for name, h, _ in pending:
             by_hash.setdefault(h, []).append(name)
         since = now - C.RETEST_WINDOW_DAYS * 86400.0
         end: Optional[float] = None
@@ -372,7 +491,7 @@ class MeshPoller:
                             passes.append((name, row.hash, row.ts))
                 short = len(raw_rows) < C.RETEST_PAGE
                 del raw_rows
-                confirmed += self.store.confirm(passes, now)
+                confirmed += self.store.confirm(passes, now, sources)
                 if short or oldest is None:
                     break
                 if end is not None and oldest >= end:
@@ -383,6 +502,7 @@ class MeshPoller:
                     break
         finally:
             self.retest_running = False
+            self.refresh_names()
         return confirmed
 
 

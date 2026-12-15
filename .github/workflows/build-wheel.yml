@@ -59,6 +59,9 @@ jobs:
       - name: Run tests
         run: python -m pytest -q
 
+      - name: Check the channel name table is current
+        run: python scripts/make_channel_table.py --check
+
       - name: Resolve release tag
         id: release
         shell: bash

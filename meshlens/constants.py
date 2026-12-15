@@ -56,7 +56,7 @@ MAILBOX_RESULT_TTL_S = 300.0
 PAYLOAD_ADVERT, PAYLOAD_GRP_TXT = 4, 5
 ROUTE_TRANSPORT_FLOOD = 0
 BUILTIN_CHANNELS = ("#test", "#bot", "#emergency", "#weather", "#wardriving", "#general", "#local")
-CHANNEL_NAME_RE = re.compile(r"^#[a-z0-9_-]{1,31}$")          # L2
+CHANNEL_NAME_RE = re.compile(r"^#[A-Za-z0-9_-]{1,31}$")       # N1 (was L2's lowercase)
 REGION_NAME_RE = re.compile(r"^#?[a-z0-9_-]{1,30}$")          # L6
 PACKET_HASH_RE = re.compile(r"^[0-9a-f]{16}$")                 # L7
 CANDIDATES_MAX, CANDIDATES_NEW_PER_POLL, OPERATOR_NAMES_MAX = 1000, 50, 100   # L3
@@ -80,3 +80,15 @@ RAW_PACKET_HEX_MAX = 2 * 512
 NEIGHBOURS_MAX = 2000                     # neighbour_scopes rows read per poll
 CURSOR_HASHES_MAX = 2000                  # packet hashes kept for the 1 s cursor overlap
 REGION_DAYS_KEEP, SCOPED_DAYS_KEEP, CHANNEL_DAYS_KEEP = 400, 400, 400
+
+# ---- More channel names (DESIGN.md Revision 5, N1-N6) ----
+CHANNEL_TABLE_FILE = "channel_table.json"   # meshlens/data/, from scripts/make_channel_table.py
+CHANNEL_TABLE_VERSION = 1
+SAMPLES_PER_HASH, SAMPLES_KEEP_S = 8, 7 * 86400.0             # N5: in process memory only
+SEARCH_VERSION = 1           # N4: a change restarts the short-name search from scratch
+SEARCH_ALPHABET_4 = "abcdefghijklmnopqrstuvwxyz0123456789"    # #[a-z0-9]{1,4}
+SEARCH_ALPHABET_5 = SEARCH_ALPHABET_4 + "-_"                  # #[a-z0-9-_]{5}
+SEARCH_SLICE_S = 0.2         # N4: one slice of work at most this long ...
+SEARCH_DUTY = 0.25           # ... then a sleep so the search uses <= 25 % of one core
+SEARCH_IDLE_S = 30.0         # nothing to search for (no unnamed hash with samples): wait
+SEARCH_SAVE_S = 60.0         # the cursor is saved at most this often (SD card writes)

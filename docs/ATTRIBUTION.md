@@ -58,6 +58,18 @@ The Mesh Lens icon (`ui/icon.png`) was generated programmatically for this
 project (a stdlib PNG script), with no third-party assets. It is part of this
 project, under its license.
 
+## Channel name list
+
+The channel names Mesh Lens tries against the channel hashes it hears
+(`meshlens/data/channel_names.txt`, about 7,300 names, and
+`meshlens/data/channel_table.json`, generated from it by
+`scripts/make_channel_table.py`) were written for this project: mesh, radio,
+community, emergency and amateur radio terms, US state names and postal codes,
+the largest US cities, metro nicknames and common English words, in common
+casings. They are not copied from any other project's name list. City names
+and their population ranking are US Census Bureau facts (public domain). The
+list is part of this project, under its license.
+
 ## Acknowledgements
 
 - The [MeshCore](https://github.com/meshcore-dev/MeshCore) protocol (MIT),

@@ -248,9 +248,9 @@ async def test_l2_hide_and_reveal_by_name_and_by_hash(openhop, openhop_http):
     ({"hash": 161}, "hash must be 2 lowercase hex characters"),
     ({"hash": "a1", "name": "#bot"}, "give exactly one of name or hash"),
     ({}, "give exactly one of name or hash"),
-    ({"name": "#Bot"}, "name must be # and 1-31 of a-z, 0-9, _ or -"),
-    ({"name": "bot"}, "name must be # and 1-31 of a-z, 0-9, _ or -"),
-    ({"name": "#böt"}, "name must be # and 1-31 of a-z, 0-9, _ or -"),
+    ({"name": "#Bot"}, "unknown channel name"),  # N1: valid, just not known
+    ({"name": "bot"}, "name must be # and 1-31 of A-Z, a-z, 0-9, _ or -"),
+    ({"name": "#böt"}, "name must be # and 1-31 of A-Z, a-z, 0-9, _ or -"),
     ({"other": 1}, "unknown args: other"),
 ])
 @pytest.mark.parametrize("action", ["hide", "reveal"])
@@ -558,9 +558,9 @@ async def test_add_name_validation_and_state(openhop, openhop_http):
     service = await connected(openhop, openhop_http)
     assert await run_cmd(service, "add_name", {"name": "#bot"}, suffix="a") == {
         "ok": True, "result": {"name": "#bot", "state": "candidate"}}
-    for n, bad in enumerate(["#Bot", "bot", "#", "#" + "a" * 32, "#a b", 1, None]):
+    for n, bad in enumerate(["bot", "#", "#" + "a" * 32, "#a b", "#bö", 1, None]):
         assert (await run_cmd(service, "add_name", {"name": bad}, suffix="b%d" % n))[
-            "error"] == "name must be # and 1-31 of a-z, 0-9, _ or -"
+            "error"] == "name must be # and 1-31 of A-Z, a-z, 0-9, _ or -"
     assert runtime(openhop)["channels"]["candidates"]["operator"] == []  # #bot is built-in
 
 
@@ -582,7 +582,11 @@ async def test_runtime_blocks_have_the_contract_shape(openhop, openhop_http):
     await service.poll()
     rt = runtime(openhop)
     ch = rt["channels"]
-    assert set(ch) == {"tags_enabled", "retest", "list", "candidates"}
+    assert set(ch) == {"tags_enabled", "retest", "list", "candidates", "search", "table"}
+    assert set(ch["search"]) == {"state", "done", "total", "length", "found"}
+    assert ch["search"]["state"] in ("idle", "running", "done")
+    assert ch["search"]["length"] in (4, 5)
+    assert set(ch["table"]) == {"names"} and type(ch["table"]["names"]) is int
     assert set(ch["retest"]) == {"state", "next_at"}
     assert set(ch["candidates"]) == {"operator", "pending", "total"}
     assert set(ch["list"][0]) == {"hash", "name", "masked", "hidden", "source", "state",

@@ -64,6 +64,10 @@ CREATE TABLE IF NOT EXISTS hidden_hashes (hash INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS poll_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
+# Name sources that are found automatically (harvested, from the name list, from a region
+# name, by the short-name search): the L3 cap evicts these, never builtin or operator names.
+_AUTO_SOURCES = ("tag", "list", "region", "search")
+
 # Region sources, strongest first: a name keeps its strongest source.
 _REGION_RANK = {"operator": 3, "served": 2, "neighbour": 1}
 
@@ -305,13 +309,22 @@ class Store:
                 " AND (? IS NULL OR added_at > ?) ORDER BY name", (since, since)).fetchall()
         return [(r["name"], r["hash"]) for r in rows]
 
+    def channel_hash_sets(self) -> tuple:
+        """(hash bytes heard, hash bytes with a confirmed name)."""
+        with self._lock:
+            heard = {r[0] for r in self._db.execute("SELECT hash FROM channel_hashes")}
+            named = {r[0] for r in self._db.execute(
+                "SELECT DISTINCT hash FROM channel_names WHERE state='confirmed'")}
+        return heard, named
+
     def record_packets(self, group_rows, scoped_rows, passes, tags, cursors,
-                       now: float) -> dict:
+                       now: float, sources=None) -> dict:
         """One transaction for a poll's packet lists, so a crash part-way counts nothing
         twice: ``group_rows`` [(hash, ts, day)] count per channel hash; ``scoped_rows``
         [(day, scoped)] feed scoped_days (L8); ``passes`` [(name, packet_hash, at)] are
         confirmations (L5); ``tags`` new tag candidates (already capped per poll, L3);
-        ``cursors`` {key: value} poll_state to save with them."""
+        ``cursors`` {key: value} poll_state to save with them; ``sources`` {name: source}
+        for passing names not stored yet (N5: list, region or search)."""
         with self._lock, self._db:
             db = self._db
             for h, ts, day in group_rows:
@@ -330,22 +343,36 @@ class Store:
                     " ON CONFLICT(day) DO UPDATE SET scoped=scoped+excluded.scoped,"
                     " unscoped=unscoped+excluded.unscoped",
                     (day, int(bool(scoped)), int(not scoped)))
-            confirmed = self._confirm_many(passes, now)
+            confirmed = self._confirm_many(passes, now, sources)
             added = self._add_tags(tags, now)
             for key, value in cursors.items():
                 self._set_state(key, value)
         return {"confirmed": confirmed, "tags_added": added}
 
-    def confirm(self, passes, now: float) -> int:
-        """Record probe passes outside a poll's batch (the retest). Returns new confirmations."""
+    def confirm(self, passes, now: float, sources=None) -> int:
+        """Record probe passes outside a poll's batch (the retest, the search). Returns
+        new confirmations."""
         with self._lock, self._db:
-            return self._confirm_many(passes, now)
+            return self._confirm_many(passes, now, sources)
 
-    def _confirm_many(self, passes, now):
+    def _confirm_many(self, passes, now, sources=None):
         """L5: a name gains one confirmation per distinct packet_hash; relay copies (the
-        same packet_hash) count once. Returns how many names became confirmed."""
-        db, newly = self._db, 0
+        same packet_hash) count once. Returns how many names became confirmed.
+
+        N5: a name in ``sources`` that is not stored yet (an unstored list, region or
+        search candidate) gets its row with its first pass; a pass for any other unknown
+        name (one evicted meanwhile) is dropped."""
+        db, newly, inserted = self._db, 0, False
         for name, packet_hash, at in passes:
+            if db.execute("SELECT 1 FROM channel_names WHERE name=?", (name,)).fetchone() \
+                    is None:
+                source = (sources or {}).get(name)
+                if source not in _AUTO_SOURCES:
+                    continue
+                db.execute(
+                    "INSERT INTO channel_names (name, hash, source, state, added_at)"
+                    " VALUES (?,?,?, 'candidate', ?)", (name, self._hash_of(name), source, now))
+                inserted = True
             cur = db.execute("INSERT OR IGNORE INTO channel_seen (name, packet_hash, at)"
                              " VALUES (?,?,?)", (name, packet_hash, at))
             if cur.rowcount != 1:
@@ -356,12 +383,14 @@ class Store:
                 "UPDATE channel_names SET state='confirmed', confirmed_at=? WHERE name=?"
                 " AND state='candidate' AND confirmations>=?",
                 (now, name, CONFIRMATIONS_NEEDED)).rowcount
+        if inserted:
+            self._evict_tags()
         return newly
 
     def _add_tags(self, tags, now):
-        """New ``tag`` candidates, then L3 eviction: past CANDIDATES_MAX names, harvested
-        ones go first (candidates before confirmed, oldest first). Built-in and operator
-        names are never evicted."""
+        """New ``tag`` candidates, then L3 eviction: past CANDIDATES_MAX names, the ones
+        found automatically (harvested, list, region, search) go first (candidates before
+        confirmed, oldest first). Built-in and operator names are never evicted."""
         db, added = self._db, 0
         for name in tags:
             added += db.execute(
@@ -377,45 +406,55 @@ class Store:
         if total <= CANDIDATES_MAX:
             return
         gone = [r[0] for r in db.execute(
-            "SELECT name FROM channel_names WHERE source='tag'"
-            " ORDER BY state='confirmed', added_at, name LIMIT ?", (total - CANDIDATES_MAX,))]
+            "SELECT name FROM channel_names WHERE source IN (%s)" % ",".join(
+                "?" * len(_AUTO_SOURCES)) +
+            " ORDER BY state='confirmed', added_at, name LIMIT ?",
+            (*_AUTO_SOURCES, total - CANDIDATES_MAX))]
         db.executemany("DELETE FROM channel_names WHERE name=?", [(n,) for n in gone])
         db.executemany("DELETE FROM channel_seen WHERE name=?", [(n,) for n in gone])
 
     def add_operator_name(self, name: str, now: float) -> dict:
-        """L3/L11. An existing name becomes operator-owned (never evicted). ValueError
-        past OPERATOR_NAMES_MAX operator names."""
+        """L3/L11, N1: the name as given and lowercased (one name when they are the same;
+        the pair counts once towards OPERATOR_NAMES_MAX). An existing automatically found
+        name becomes operator-owned (never evicted); a built-in one stays built-in.
+        ValueError past OPERATOR_NAMES_MAX operator names. Returns the given name's row."""
+        variants = [name] if name.lower() == name else [name, name.lower()]
         with self._lock, self._db:
             db = self._db
-            row = db.execute("SELECT source, state FROM channel_names WHERE name=?",
-                             (name,)).fetchone()
-            if row is not None:
-                if row["source"] == "tag":
-                    self._check_operator_room()
-                    db.execute("UPDATE channel_names SET source='operator' WHERE name=?",
-                               (name,))
-                return {"name": name, "state": row["state"]}
-            self._check_operator_room()
-            db.execute(
-                "INSERT INTO channel_names (name, hash, source, state, added_at)"
-                " VALUES (?,?, 'operator', 'candidate', ?)", (name, self._hash_of(name), now))
+            rows = {v: db.execute("SELECT source, state FROM channel_names WHERE name=?",
+                                  (v,)).fetchone() for v in variants}
+            if any(r is None or r["source"] in _AUTO_SOURCES for r in rows.values()):
+                self._check_operator_room(name)
+            for v, row in rows.items():
+                if row is None:
+                    db.execute(
+                        "INSERT INTO channel_names (name, hash, source, state, added_at)"
+                        " VALUES (?,?, 'operator', 'candidate', ?)", (v, self._hash_of(v), now))
+                elif row["source"] in _AUTO_SOURCES:
+                    db.execute("UPDATE channel_names SET source='operator' WHERE name=?", (v,))
             self._evict_tags()
-            return {"name": name, "state": "candidate"}
+            row = rows[name]
+            return {"name": name, "state": row["state"] if row is not None else "candidate"}
 
-    def _check_operator_room(self):
-        n = self._db.execute("SELECT COUNT(*) FROM channel_names WHERE source='operator'"
-                             ).fetchone()[0]
-        if n >= OPERATOR_NAMES_MAX:
+    def _check_operator_room(self, name):
+        """At most OPERATOR_NAMES_MAX operator names, counting a name and its case
+        variants once (N1). ``name`` (or a variant of it) already added always fits."""
+        low = {r[0] for r in self._db.execute(
+            "SELECT DISTINCT lower(name) FROM channel_names WHERE source='operator'")}
+        if name.lower() not in low and len(low) >= OPERATOR_NAMES_MAX:
             raise ValueError("at most %d channel names can be added" % OPERATOR_NAMES_MAX)
 
     def remove_operator_name(self, name: str) -> bool:
-        """Only names the operator added can be removed (built-in and harvested ones can
-        be hidden instead)."""
+        """Only names the operator added can be removed (built-in and found ones can be
+        hidden instead). N1: removes the operator's case variants of the name too (they
+        were added together)."""
         with self._lock, self._db:
-            gone = self._db.execute("DELETE FROM channel_names WHERE name=? AND"
-                                    " source='operator'", (name,)).rowcount
-            if gone:
-                self._db.execute("DELETE FROM channel_seen WHERE name=?", (name,))
+            gone = [r[0] for r in self._db.execute(
+                "SELECT name FROM channel_names WHERE lower(name)=? AND source='operator'",
+                (name.lower(),))]
+            self._db.executemany("DELETE FROM channel_names WHERE name=?",
+                                 [(n,) for n in gone])
+            self._db.executemany("DELETE FROM channel_seen WHERE name=?", [(n,) for n in gone])
             return bool(gone)
 
     def hide_name(self, name: str) -> bool:

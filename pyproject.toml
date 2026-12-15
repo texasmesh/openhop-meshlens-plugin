@@ -27,6 +27,11 @@ openhop-meshlens = "meshlens.main:main"
 where = ["."]
 include = ["meshlens*"]
 
+# The channel name table and its source list (docs/DESIGN.md Revision 5, N2); the service
+# reads meshlens/data/channel_table.json from the installed package.
+[tool.setuptools.package-data]
+meshlens = ["data/*"]
+
 # openHop finds the manifest under share/openhop/plugins/<id>/ and serves the UI from there.
 # Every ui/ subdirectory needs its own line, or its files are left out of the wheel
 # (scripts/check_wheel_ui.py catches that in CI).
