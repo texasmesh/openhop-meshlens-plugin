@@ -254,23 +254,56 @@ table.grid { width: 100%; border-collapse: collapse; font-size: var(--t2); }
 .hit { fill: transparent; cursor: crosshair; }
 
 /* ---------------------------------------------------------------- map */
-.map-frame { position: relative; width: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); }
-.map-frame .tiles { position: absolute; inset: 0; }
-.tile { position: absolute; width: 256px; height: 256px; max-width: none; user-select: none; }
+.map-frame { position: relative; width: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); user-select: none; -webkit-user-select: none; }
+/* Stacking: tiles (their own context, so .old can sit under the rest) < SVG < controls < card. */
+.map-frame .tiles { position: absolute; inset: 0; z-index: 0; transform-origin: 0 0; }
+.tile { position: absolute; max-width: none; user-select: none; pointer-events: none; z-index: 1; }
+.tile.old { z-index: 0; }
 .dark .tile { filter: brightness(.72) contrast(1.1) saturate(.8); }
-.map-svg { position: absolute; inset: 0; display: block; }
-.map-bg { fill: var(--raised); }
-.grat { stroke: var(--line); stroke-width: 1; }
+/* The map takes drags and pinches itself (touch-action: none); the page still scrolls around it. */
+.map-svg { position: absolute; inset: 0; z-index: 1; display: block; touch-action: none; cursor: grab; }
+.map-svg.dragging { cursor: grabbing; }
+.map-svg:focus { outline: none; }
+.map-svg:focus-visible { outline: 2px solid var(--signal); outline-offset: -3px; }
+/* While a gesture scales the layer, marks counter-scale (--inv = 1/scale, set from JS) so they keep their size. */
+.map-svg .cs { transform: scale(var(--inv, 1)); transform-box: fill-box; transform-origin: center; }
+.grat { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .dot { stroke: var(--surface); stroke-width: 1.25; cursor: pointer; }
 .dot:hover { stroke: var(--heading); stroke-width: 2; }
 .dot:focus { outline: none; }
 .dot:focus-visible { stroke: var(--heading); stroke-width: 3; }
 .dot.sel { stroke: var(--heading); stroke-width: 2.5; }
-.trail { fill: none; stroke: var(--heading); stroke-width: 2; stroke-dasharray: 5 4; opacity: .8; }
+.trail { fill: none; stroke: var(--heading); stroke-width: 2; stroke-dasharray: 5 4; opacity: .8; vector-effect: non-scaling-stroke; }
 .trail-pt { fill: var(--heading); }
+.map-ctl { position: absolute; top: var(--s2); right: var(--s2); z-index: 3; display: flex; flex-direction: column; align-items: flex-end; gap: var(--s1); }
+.map-ctl .map-btn { width: auto; min-width: 36px; min-height: 36px; padding: 0 var(--s2); font-size: var(--t1); background: var(--surface); box-shadow: 0 1px 3px rgb(0 0 0 / .18); }
+.map-ctl .map-btn.zoom { width: 36px; padding: 0; font-size: var(--t3); }
+.map-ctl .map-btn.zoom + .map-btn:not(.zoom) { margin-top: var(--s1); }
+.map-ctl .map-btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+@media (pointer: coarse) { .map-ctl .map-btn { min-height: var(--tap); min-width: var(--tap); } .map-ctl .map-btn.zoom { width: var(--tap); } }
+.map-pop { position: absolute; z-index: 4; top: 0; left: 0; width: 300px; max-width: calc(100% - 16px); max-height: calc(100% - 16px); overflow: auto;
+  padding: var(--s3) var(--s4) var(--s4); background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--r);
+  box-shadow: 0 8px 24px rgb(0 0 0 / .28); user-select: text; -webkit-user-select: text; cursor: auto; }
+.map-pop:focus { outline: none; }
+.map-pop:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.map-pop.off { visibility: hidden; }
+.pop-head { display: flex; align-items: flex-start; gap: var(--s2); margin-bottom: var(--s2); }
+.pop-title { flex: 1; min-width: 0; margin: 0; padding-top: 6px; font-size: var(--t3); line-height: 1.3; color: var(--heading); overflow-wrap: anywhere; }
+.map-pop button.pop-x { flex: none; width: 36px; min-width: 36px; min-height: 36px; padding: 0; margin: 0 calc(-1 * var(--s2)) 0 0; border-color: transparent; font-size: var(--t4); font-weight: 400; color: var(--muted); }
+.map-pop button.pop-back { width: auto; min-height: 32px; padding: 0 var(--s2); margin: 0 0 var(--s1) calc(-1 * var(--s2)); border-color: transparent; font-size: var(--t1); color: var(--signal-ink); }
+.map-pop .facts { grid-template-columns: max-content minmax(0, 1fr); gap: var(--s1) var(--s3); font-size: var(--t1); }
+.map-pop .facts dd { margin: 0; }
+.map-pop .actions { margin-top: var(--s3); gap: var(--s2); }
+.map-pop .actions button, .map-pop .actions a.ext { width: auto; min-height: 36px; padding: 0 var(--s3); font-size: var(--t1); }
+.map-pop .pop-wide { flex-basis: 100%; margin: 0; }
+.map-pop .hint { margin-bottom: var(--s2); }
+.map-pop .actions.pop-zoom { margin: 0 0 var(--s2); }
+.pop-list { list-style: none; margin: 0 calc(-1 * var(--s2)); padding: 0; }
+.map-pop button.pop-item { width: 100%; min-height: 40px; justify-content: flex-start; gap: var(--s2); padding: var(--s1) var(--s2); border-color: transparent; font-weight: 400; text-align: left; white-space: normal; }
+.pop-item .nm { flex: 1; min-width: 0; font-weight: 600; }
+.pop-item svg { flex: none; }
 .map-attr { margin: var(--s2) 0 0; }
-.map-details { margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line); }
-.detail-title { margin: 0 0 var(--s3); font-size: var(--t3); color: var(--heading); }
+@media (pointer: coarse) { .map-pop button.pop-item { min-height: var(--tap); } .map-pop .actions button, .map-pop .actions a.ext { min-height: var(--tap); } }
 
 /* ---------------------------------------------------------------- tokens */
 .tokens { list-style: none; margin: var(--s3) 0 0; padding: 0; }
