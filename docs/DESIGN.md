@@ -434,3 +434,45 @@ revealed); `list` and `region` names are never masked.
 - `channels.list[].source` may also be `list|region|search`.
 - `channels.search = {"state": "idle|running|done", "done": int, "total": int, "length": 4|5, "found": int}`.
 - `channels.table = {"names": int}`.
+
+---
+
+## Revision 6: find more names with no outside help (owner, 2026-12-15)
+
+The owner ruled out CoreScope or any other outside source: Mesh Lens must find names by itself. Evaluation on the
+owner's mesh found these gaps:
+- `#yo` (2 chars) and `#public` (in the list) went unfound because their hashes had no packet in the 24 h sample
+  window, and the search runs once.
+- Names like `#sabot`, `#meshwx`, `#satxmesh` and `#meshride` are 5-8 char compounds outside both the list and
+  the search.
+
+**N7 Samples over 7 days.** The in-memory sample buffer (N5, still memory-only) is filled from the last **7 days**
+of group-text packets at start-up (paged backwards like the retest: ≤ 20 pages, 1 s apart), then kept topped up by
+polls.
+
+**N8 Re-search.** When a hash byte gets its first samples after the search has passed it (or after the search
+has finished), that byte is queued for a targeted re-run of all completed search lengths, restricted to that byte.
+List, region and compound names are re-tried against new samples at most hourly. All of it is budgeted like N4.
+
+**N9 6-character search.** After 5 characters, search `#[a-z0-9]{6}` (36^6 ≈ 2.18 G, letters and digits only),
+with the same throttle and resumable cursor. `channels.search.length` may be 6.
+
+**N10 Dictionary.** Bundle a gzip-compressed word list (`meshlens/data/words.txt.gz`), built by
+`scripts/make_channel_table.py` from Webster's Second International (1934, public domain; macOS
+`/usr/share/dict/web2` and `propernames`):
+- lowercase `[a-z]{2,20}`, plus each proper name as given *and* lowercased;
+- de-duplicated against the curated list;
+- precomputed by hash byte like N2, stored compactly (e.g. one gzip'd JSON of `{byte: [names]}`).
+Source label: `dictionary` ("Dictionary").
+
+**N11 Compounds.** Generate at runtime, never stored unless confirmed:
+- every ordered pair from (A) place tokens and (B) mesh pieces, joined with `""`, `-` and `_`;
+- (A) is the parts of every known region, their initial-letter abbreviations, US state codes, plus a curated
+  token list in `meshlens/data/tokens.txt` (`sa`, `satx`, `atx`, `dfw`, `aus`, `hou`, `okc`, …);
+- (B) is curated pieces in the same file (`mesh`, `bot`, `wx`, `net`, `arc`, `test`, `chat`, `ride`, `ham`,
+  `news`, `alert(s)`, `ops`, `emcomm`, `sar`, …);
+- also every list word plus every piece, and doubled patterns `XvsX`/`XvX`.
+Source label: `compound` ("Combined words").
+
+**Never** use CoreScope or any third-party channel list as an input to any list. The evaluation set the CTO
+holds is for measuring only.
