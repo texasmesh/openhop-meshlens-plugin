@@ -1,0 +1,203 @@
+# Mesh Lens: design (draft for threat model)
+
+Mesh Lens is a receive-only openHop Repeater plugin that shows what the repeater's
+radio has heard about the mesh. It never transmits and runs no companion. It reads
+openHop's own stored data through openHop's HTTP API with an API token.
+
+Repo: `zfouts/openhop-meshlens-plugin` (made from `openhop-plugin-starter`), plugin id
+`meshlens`. 1.0 has four features; Channel Discovery, Region Inspector, Packet Inspector
+and Etiquette Coach come in 1.1 and later.
+
+## 1.0 features
+
+| Feature | What the operator sees | Source |
+|---|---|---|
+| **New Node Log** | Nodes first heard today / this week / since install, newest first, with type, name, position, first and last seen | openHop adverts (`first_seen`) + our own first-seen record (openHop prunes adverts after 31 days, which would reset `first_seen`) |
+| **Mesh Census** | Counts of repeaters, companions, room servers and sensors heard in the last 24 h, with daily history charts | openHop adverts by contact type; our own daily snapshots (openHop keeps no history) |
+| **Hop-Hash Collisions** | Repeaters whose public-key prefix collides at 1, 2 or 3 bytes (the path-hash sizes), so routes through them are ambiguous, with "active in the last 7 days" marked | openHop adverts (repeater pubkeys) |
+| **GPS Map** | Nodes with positions on a map, with movement trails for nodes whose position changes | openHop adverts (latest position) + our own position history |
+
+## openHop data used (openHop 1.1.5)
+
+- `GET /api/adverts_by_contact_type?contact_type=<t>&hours=<h>&limit=&offset=`: rows of
+  `{pubkey, node_name, is_repeater, contact_type, latitude, longitude, first_seen, last_seen,
+  rssi, snr, advert_count, route_type, zero_hop}`. One row per node; pruned after
+  `sqlite_cleanup_days` (default 31).
+- `GET /api/adverts_count_by_contact_type?contact_type=&hours=`.
+- `GET /api/stats` for `uptime_seconds` and `version` (shown in a status line).
+- No packets or WebSocket in 1.0.
+
+## Architecture
+
+```
+plugin page (browser, admin session) ──Connect: POST /api/auth/tokens──▶ openHop
+        │  saves token into plugin config (POST /api/plugins/settings)
+        ▼
+config.json ──poll 2 s──▶ meshlens service ──Bearer token, HTTP to 127.0.0.1──▶ openHop /api/*
+                               │  every 5 min: adverts per contact type
+                               ▼
+                      meshlens.db (SQLite in the plugin data dir):
+                        nodes_seen (pubkey, first_seen_ours), census (day, type, count),
+                        positions (pubkey, ts, lat, lon when changed)
+                               │
+                      runtime.json ◀── summaries for the page (no token, ever)
+```
+
+- **Service**: the starter's service, extended with an openHop client (`meshlens/openhop.py`:
+  REST with `Authorization: Bearer <token>`, base URL `openhop_url`, default
+  `http://127.0.0.1:8000`, timeouts, size caps), a poller (every `poll_minutes`, default 5,
+  range 1-60), the store, and analytics (collisions computed on each poll).
+- **Page**: tabs New nodes, Census, Collisions, Map, Settings. Tables come from
+  runtime.json summaries; larger lists via `_cmd` queries (paged), as in OpenBot.
+- **Retention** of our own data: census 400 days, positions 90 days, nodes_seen forever
+  (tiny), configurable later.
+
+## Token lifecycle (the thing to threat-model)
+
+1. **Connect** (page, admin signed in): `POST /api/auth/tokens {"name": "Mesh Lens plugin"}`
+   returns `{token_id, token}`. The page writes `openhop_api: {token, token_id}` into Mesh
+   Lens's config via `POST /api/plugins/settings`, then never shows the token again.
+2. **Use**: the service reads the token from config.json and calls only the GET endpoints
+   above on `openhop_url`.
+3. **Disconnect** (page): `DELETE /api/auth/tokens/<token_id>`, then the token is cleared from config.
+4. **Uninstall without Disconnect**: the token stays valid in openHop (and in the deleted
+   or kept data dir). Open question.
+5. **Rotate**: not in 1.0. Open question.
+
+Facts that shape the risk: openHop API tokens are administrator-equivalent (openHop
+docs/plugins.md). Plugins aren't sandboxed, run as the same OS user and can read each
+other's data dirs and openHop's unauthenticated plugin-manager socket. The plugin page is
+same-origin with openHop's admin UI, so XSS on it = admin takeover. Node names come from
+the mesh (attacker-controlled). `GET /api/plugins/settings?id=meshlens` returns the config,
+token included, to any signed-in admin.
+
+## Open questions for the threat model
+
+1. Where and how should the token be stored (config.json vs a separate 0600 file the page
+   can't read back), and does it matter given same-user plugins?
+2. Can we narrow the token's power at all, or only detect misuse? (openHop has no scopes.)
+3. Uninstall without Disconnect: is a dangling admin token acceptable, and what can we do
+   (a startup self-check, a prominent warning, revoke-on-disable)?
+4. GPS Map tiles: OpenStreetMap tiles (CSP `img-src` allows the tile host; leaks the admin's
+   IP and viewed area to OSM) vs no tiles (coordinates on a plain grid, plus links out).
+5. Anything else about mesh-sourced strings, the openhop_url setting (SSRF with an admin
+   token attached), or the `_cmd` query surface.
+
+---
+
+## Revision 1: decisions after the threat model (these override the draft above)
+
+**Data source (owner's decision):** keep the openHop API token. (The threat model's
+alternative, reading openHop's SQLite read-only with no token, was tested and rejected
+in favour of openHop's documented API.)
+
+### openHop facts (checked against openHop 1.1.5 source)
+
+- API tokens authenticate **only** via the `X-API-Key` header. `Authorization: Bearer`
+  is checked as a JWT only. (openHop's docs/plugins.md is wrong about this.)
+- `POST /api/auth/tokens {"name"}` → `{"success": true, "token", "token_id", "name"}`.
+  `GET /api/auth/tokens` → `{"success": true, "tokens": [{"id", "name", "created_at", "last_used"}]}`.
+  `DELETE /api/auth/tokens/<id>` → `{"success": true}`. Any token can create more tokens.
+  Tokens never expire and have no scope.
+- Data endpoints answer `{"success": true, "data": ..., ...}` or `{"success": false, "error"}`.
+  `GET /api/adverts_by_contact_type?contact_type=<t>&hours=<h>` with `contact_type` one of
+  `Repeater`, `Chat Node`, `Room Server`, `Sensor` (the values on a live repeater).
+
+### Security requirements
+
+- **R2 Token at rest:** the token lives only in `<data>/openhop_token` (JSON
+  `{"token", "token_id", "created_at"}`), mode 0600, written atomically, opened with
+  `O_NOFOLLOW`. Never in config.json, runtime.json, logs or `_cmd` results.
+- **R2a Hand-over:** the page delivers it once via `_cmd connect {token, token_id}`,
+  and re-saves config **without** `_cmd` as soon as the result arrives. The service
+  reports `token_in_config: true` if a token-like value is found anywhere in config.json.
+- **R3 Use:** sent only as `X-API-Key`, only on GET, only to these paths:
+  `/api/adverts_by_contact_type`, `/api/adverts_count_by_contact_type`, `/api/stats`.
+  Any other path is a programming error (raise; covered by a test).
+- **R4 No leaks:** logs and errors never contain the token or request headers; errors
+  are short strings like "HTTP 401" or "connection failed".
+- **R5 openhop_url:** `http://` with host `127.0.0.1`, `::1` or `localhost` and a port, with no
+  path, query, fragment or userinfo; anything else is rejected with a problem, and the
+  default `http://127.0.0.1:8000` is used. No redirects (3xx = error), a 10 s timeout and an
+  8 MiB response cap.
+- **R6 Rendering:** every mesh-sourced value reaches the DOM only via `h()`/textContent,
+  with no `innerHTML`, `insertAdjacentHTML`, or `style`/`href` built from mesh data. The CSP stays.
+- **R7 Sanitising (service):** names are capped at 32 chars, with C0/C1 controls and bidi
+  overrides (U+202A-202E, U+2066-2069) stripped. pubkey must match `^[0-9a-f]{64}$` (lowercase it
+  first; otherwise drop the row). lat/lon must be finite and in range; (0,0) and out-of-range
+  mean "no position".
+- **R8 Map:** no tiles by default: an SVG equirectangular projection of the visible nodes,
+  plus "Open in OpenStreetMap" links (`rel="noopener noreferrer"`). The opt-in setting
+  `map_tiles: true` loads `https://tile.openstreetmap.org/{z}/{x}/{y}.png` (the CSP `img-src`
+  adds exactly that host, `referrerpolicy="no-referrer"`). No map library; tiles are plain
+  `<img>` elements positioned by our own code.
+- **R9 Trails:** position history is kept by default only for `Repeater` and `Room Server`.
+  Companion (`Chat Node`) and `Sensor` trails need `companion_trails: true`, and are then
+  kept ≤ 7 days.
+- **R10 Caps:** `nodes_seen` ≤ 50 000 rows (oldest last_seen evicted), ≤ 500 positions per
+  node, positions ≤ 90 days (repeaters and rooms), census ≤ 400 days. The page labels all
+  data "as advertised, unverified".
+- **R11 Token hygiene:** token name `Mesh Lens plugin (meshlens) <YYYY-MM-DD>`. The
+  page shows a persistent "Disconnect before uninstalling" note. On each load the page lists
+  tokens named `Mesh Lens plugin (meshlens)*` other than the current `token_id` and offers
+  to revoke them. **Reconnect** = create new → connect → revoke old. A 401 from openHop
+  sets `connection.state = "rejected"`, and the page offers Reconnect. The page shows the
+  current token's `last_used`.
+- **R12 `_cmd`:** a strict per-action arg allowlist, clamped ints (page size ≤ 200), sort
+  and filter only from fixed maps, all SQL parameterised, each result ≤ 256 KiB, command
+  ids per the starter contract (age window, durable processed ids).
+
+### Contracts
+
+**config.json**
+```json
+{"schema_version": 1, "openhop_url": "http://127.0.0.1:8000", "poll_minutes": 5,
+ "map_tiles": false, "companion_trails": false}
+```
+`poll_minutes` 1-60. Unknown keys are ignored. (The starter's `greeting`/`status_every_s` are removed.)
+
+**`_cmd` actions** (the starter's `ping` stays)
+
+| action | args | result |
+|---|---|---|
+| `connect` | `token` (str, 20-200 chars, `[A-Za-z0-9_-]`), `token_id` (int > 0) | `{"connected": true, "token_id"}`, after a test GET of `/api/stats` succeeds; otherwise an error and nothing stored |
+| `disconnect` | none | `{"disconnected": true}` (deletes the token file; the page revokes in openHop first) |
+| `refresh` | none | `{"polled": true}`, polls now (at most once per 30 s) |
+| `nodes` | `view` ∈ {`new_today`,`new_week`,`new_since_install`,`all`}, `type` ∈ {`all`,`Repeater`,`Chat Node`,`Room Server`,`Sensor`}, `offset` ≥ 0, `limit` 1-200 | `{"nodes": [node], "total", "offset", "limit"}` |
+| `trail` | `pubkey` (64 hex) | `{"pubkey", "points": [{"ts","lat","lon"}]}` (empty if trails aren't kept for its type) |
+
+`node` = `{"pubkey", "name", "type", "lat", "lon", "first_seen", "first_seen_ours",
+"last_seen", "advert_count"}`.
+
+**runtime.json**
+```json
+{
+  "version": "…", "updated_at": 0.0, "problems": [],
+  "manager": {"reachable": true, "error": null, "state": "running", "checked_at": 0.0},
+  "connection": {"state": "disconnected|connected|rejected|unreachable", "token_id": null,
+                 "error": null, "last_poll": null, "next_poll": null, "token_in_config": false},
+  "summary": {"nodes_total": 0, "with_position": 0,
+              "by_type": {"Repeater": 0, "Chat Node": 0, "Room Server": 0, "Sensor": 0},
+              "new_today": 0, "new_week": 0},
+  "census": {"days": [{"day": "YYYY-MM-DD", "Repeater": 0, "Chat Node": 0, "Room Server": 0, "Sensor": 0}]},
+  "collisions": {"1": [{"prefix": "a3", "nodes": [{"pubkey","name","last_seen","active"}]}],
+                 "2": [], "3": []},
+  "map": {"nodes": [{"pubkey","name","type","lat","lon","last_seen","has_trail"}]},
+  "settings": {"map_tiles": false, "companion_trails": false},
+  "mailbox": {"processed": [], "results": {}}
+}
+```
+- census: the last 90 days are in runtime; older days only via a future `_cmd`.
+- collisions: only repeaters heard in the last 30 days are considered; `active` = heard in the last 7
+  days; a group needs ≥ 2 nodes; at most 200 groups per size.
+- map: nodes with a valid position heard in the last 30 days, at most 2000.
+
+**Store** (`<data>/meshlens.db`, SQLite WAL, `secure_delete` on):
+`nodes_seen(pubkey PK, first_seen_ours, last_seen, type, name, lat, lon, first_seen_openhop,
+advert_count)`, `positions(pubkey, ts, lat, lon)` (a row only when the position changed by > 50 m),
+`census(day, type, count)` (one snapshot per day: nodes of that type heard in the trailing 24 h,
+taken on the first poll after 00:00 local).
+
+**Polling:** every `poll_minutes`, for each of the 4 contact types,
+`GET /api/adverts_by_contact_type?contact_type=<t>&hours=720` (30 days). Upsert into the store,
+recompute summary, collisions and map, write runtime. A poll never blocks the heartbeat.

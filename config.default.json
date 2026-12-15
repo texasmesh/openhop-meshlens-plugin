@@ -1,5 +1,7 @@
 {
   "schema_version": 1,
-  "greeting": "Hello from Mesh Lens",
-  "status_every_s": 30
+  "openhop_url": "http://127.0.0.1:8000",
+  "poll_minutes": 5,
+  "map_tiles": false,
+  "companion_trails": false
 }

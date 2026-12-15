@@ -14,3 +14,28 @@ RUNTIME_HEARTBEAT_S = 5.0
 CMD_MAX_AGE_S, CMD_MAX_FUTURE_S = 600.0, 120.0
 MAILBOX_RESULTS_KEPT, MAILBOX_PROCESSED_KEPT = 50, 200
 CMD_ID_RE = re.compile(r"^c-([0-9]{13})-[a-z0-9]{1,16}$")
+
+
+# ---- Mesh Lens (docs/DESIGN.md, Revision 1) ----
+DEFAULT_OPENHOP_URL = "http://127.0.0.1:8000"
+POLL_MINUTES_DEFAULT, POLL_MINUTES_RANGE = 5, (1, 60)
+REFRESH_MIN_S = 30.0
+CONTACT_TYPES = ("Repeater", "Chat Node", "Room Server", "Sensor")
+TRAIL_TYPES_DEFAULT = ("Repeater", "Room Server")       # R9
+COMPANION_TRAIL_DAYS = 7
+TOKEN_FILE = "openhop_token"                              # R2, mode 0600
+TOKEN_NAME_PREFIX = "Mesh Lens plugin (meshlens)"         # R11
+ALLOWED_GET_PATHS = ("/api/adverts_by_contact_type",      # R3
+                     "/api/adverts_count_by_contact_type", "/api/stats")
+HTTP_TIMEOUT_S, HTTP_MAX_BYTES = 10.0, 8 * 1024 * 1024    # R5
+POLL_HOURS = 720                                          # adverts heard in the last 30 days
+NAME_MAX = 32                                             # R7
+NODES_SEEN_MAX, POSITIONS_PER_NODE_MAX = 50_000, 500      # R10
+POSITIONS_KEEP_DAYS, CENSUS_KEEP_DAYS = 90, 400
+POSITION_MIN_MOVE_M = 50.0
+COLLISION_WINDOW_DAYS, COLLISION_ACTIVE_DAYS, COLLISION_GROUPS_MAX = 30, 7, 200
+MAP_WINDOW_DAYS, MAP_NODES_MAX = 30, 2000
+CENSUS_RUNTIME_DAYS = 90
+PAGE_LIMIT_MAX = 200
+RESULT_MAX_BYTES = 256 * 1024
+PUBKEY_RE = re.compile(r"^[0-9a-f]{64}$")
