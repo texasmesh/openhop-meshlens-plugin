@@ -1,0 +1,84 @@
+# Licenses and attribution
+
+Mesh Lens is free software under the [MIT License](../LICENSE).
+Copyright (c) 2026 openhop-meshlens-plugin contributors.
+
+The plugin page shows the same information on its **About** tab, from
+[`about/about.toml`](../about/about.toml).
+
+## Data and services
+
+Mesh Lens reads its data from openHop on this repeater. Its page can use
+these outside services; each has its own terms, and the attribution each asks
+for is given here and on the page.
+
+| Service | Used for | License and terms |
+|---|---|---|
+| [OpenStreetMap tiles](https://www.openstreetmap.org/) | A street map under the Map tab (opt-in: **Load OpenStreetMap map tiles** in Settings, off by default) | Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/). Tiles used under the [OpenStreetMap Foundation's tile usage policy](https://operations.osmfoundation.org/policies/tiles/). The Map tab shows the credit while tiles are on. |
+| [OpenStreetMap](https://www.openstreetmap.org/) | **Open in OpenStreetMap** links for a node's position | Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL). The page only links to openstreetmap.org; a link sends nothing until you follow it. |
+
+## What leaves the repeater
+
+Nothing is sent anywhere unless a feature that needs it is in use. No
+telemetry.
+
+| To | What is sent | When |
+|---|---|---|
+| openHop on this repeater (`127.0.0.1:8000` by default; loopback only) | `GET /api/adverts_by_contact_type` (the last 30 days, one request per node type) and `GET /api/stats`, with the API token in `X-API-Key` and User-Agent `meshlens/<version>`. Stays on this machine. | Every `poll_minutes` (default 5) while connected, on **Refresh** (at most every 30 seconds), and once to test a new token |
+| openHop's plugin manager on this repeater (local socket `plugin-manager.sock`) | A status request for Mesh Lens itself. Stays on this machine. | Every 30 seconds |
+| From your browser: OpenStreetMap (`tile.openstreetmap.org`) | Requests for the map tiles covering the nodes on the map (so the area you're viewing), with your browser's IP address and a Referer of the page's origin only (scheme, host and port; never the path) | Only while **Load OpenStreetMap map tiles** is on and the Map tab is open |
+
+Nothing else; no telemetry. With map tiles off, the page loads nothing from
+other sites. OpenStreetMap's tile policy blocks browser requests that carry no
+Referer, which is why the tiles send the page's origin.
+
+## Software
+
+Mesh Lens has no Python dependencies: its service uses only the Python
+standard library. The full list of what ships, with versions and licenses, is
+in the SBOM (`sbom.cdx.json`, CycloneDX) attached to each
+[release](https://github.com/zfouts/openhop-meshlens-plugin/releases) and
+summarised on the About tab.
+
+Mesh Lens reads [MeshCore](https://github.com/meshcore-dev/MeshCore) adverts
+(MeshCore is MIT licensed) through openHop and runs as a plugin of openHop
+Repeater ([openhop-dev](https://github.com/openhop-dev)). The page draws its
+own map: no map library.
+
+## Fonts
+
+The page and panel titles use [Michroma](https://github.com/googlefonts/Michroma-font)
+(`ui/fonts/Michroma-Regular.ttf`), Copyright 2011 The Michroma Project
+Authors, under the [SIL Open Font License 1.1](../ui/fonts/OFL.txt). The page
+loads no web fonts or scripts from other sites.
+
+## Icon
+
+The Mesh Lens icon (`ui/icon.png`) was generated programmatically for this
+project (a stdlib PNG script), with no third-party assets. It is part of this
+project, under its license.
+
+## Acknowledgements
+
+- The [MeshCore](https://github.com/meshcore-dev/MeshCore) protocol (MIT),
+  whose adverts, node types and hop hashes Mesh Lens reads.
+- [openHop Repeater](https://github.com/openhop-dev), whose API Mesh Lens
+  reads. Mesh Lens is one of its plugins.
+- [openhop-plugin-starter](https://github.com/zfouts/openhop-plugin-starter),
+  the template Mesh Lens was made from.
+- [OpenBot](https://github.com/zfouts/openhop-openbot-plugin), whose page and
+  service patterns Mesh Lens follows.
+
+## Disclaimer
+
+Mesh Lens is open-source software under the MIT license, provided as is, with
+no warranty, and we aren't responsible for what happens when you run it. We
+test it and run it ourselves, but we're human: mistakes happen, and any
+software can have bugs or security holes nobody has found yet.
+
+openHop plugins aren't sandboxed. They run with your repeater's full
+permissions, so do your own checks before you install anything. If you install
+plugins from a catalogue, whoever controls it decides what your repeater
+installs, so only use one run by someone you trust.
+
+We're not affiliated with or endorsed by the openHop project.
