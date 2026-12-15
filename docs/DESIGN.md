@@ -163,7 +163,7 @@ in favour of openHop's documented API.)
 | `connect` | `token` (str, 20-200 chars, `[A-Za-z0-9_-]`), `token_id` (int > 0) | `{"connected": true, "token_id"}`, after a test GET of `/api/stats` succeeds; otherwise an error and nothing stored |
 | `disconnect` | none | `{"disconnected": true}` (deletes the token file; the page revokes in openHop first) |
 | `refresh` | none | `{"polled": true}`, polls now (at most once per 30 s) |
-| `nodes` | `view` ∈ {`new_today`,`new_week`,`new_since_install`,`all`}, `type` ∈ {`all`,`Repeater`,`Chat Node`,`Room Server`,`Sensor`}, `offset` ≥ 0, `limit` 1-200 | `{"nodes": [node], "total", "offset", "limit"}` |
+| `nodes` | `view` ∈ {`new_today`,`new_week`,`new_since_install`,`all`}, `type` ∈ {`all`,`Repeater`,`Chat Node`,`Room Server`,`Sensor`}, `offset` ≥ 0, `limit` 1-200, optional `sort` ∈ {`name`,`type`,`first_heard`,`last_heard`,`adverts`} and `dir` ∈ {`asc`,`desc`} (Revision 7) | `{"nodes": [node], "total", "offset", "limit"}` |
 | `trail` | `pubkey` (64 hex) | `{"pubkey", "points": [{"ts","lat","lon"}]}` (empty if trails aren't kept for its type) |
 
 `node` = `{"pubkey", "name", "type", "lat", "lon", "first_seen", "first_seen_ours",
@@ -476,3 +476,7 @@ Source label: `compound` ("Combined words").
 
 **Never** use CoreScope or any third-party channel list as an input to any list. The evaluation set the CTO
 holds is for measuring only.
+
+## Revision 7: sortable New nodes table (owner, 2026-12-15)
+
+The `nodes` command takes two optional arguments, `sort` (`name`, `type`, `first_heard`, `last_heard` or `adverts`) and `dir` (`asc` or `desc`), so the page can sort the whole list rather than one 50-row page. Each name maps to a fixed SQL expression (never built from the argument); anything else is rejected like any bad argument. Empty names and missing values come last in both directions, `pubkey` breaks ties so paging is stable, and without `sort` the order is unchanged.

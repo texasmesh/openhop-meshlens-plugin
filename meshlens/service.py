@@ -46,7 +46,8 @@ logger = logging.getLogger(__name__)
 
 _CMD_KEYS = {"id", "action", "args"}
 _COMPANION_TRAIL_TYPES = ("Chat Node", "Sensor")
-_NODES_DEFAULTS = {"view": "all", "type": "all", "offset": 0, "limit": 50}
+_NODES_DEFAULTS = {"view": "all", "type": "all", "offset": 0, "limit": 50,
+                   "sort": None, "dir": None}
 _ACTION_ARGS = {"ping": (), "connect": ("token", "token_id"), "disconnect": (),
                 "refresh": (), "nodes": tuple(_NODES_DEFAULTS), "trail": ("pubkey",),
                 "add_name": ("name",), "remove_name": ("name",), "hide": ("name", "hash"),
@@ -640,7 +641,7 @@ class Service:
         try:
             page = await asyncio.to_thread(
                 self.store.nodes_page, query["view"], query["type"], query["offset"],
-                query["limit"], self._clock())
+                query["limit"], self._clock(), query["sort"], query["dir"])
         except ValueError as exc:
             return _error(str(exc)[:_ERROR_MAX])
         return _ok_capped(page, "nodes")

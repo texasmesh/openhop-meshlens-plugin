@@ -211,7 +211,7 @@ async def test_expired_and_future_ids_are_recorded_as_expired(openhop):
     ({"action": "connect", "args": {"token": TOKEN, "token_id": 1, "x": 1}}, "unknown args: x"),
     ({"action": "disconnect", "args": {"all": True}}, "unknown args: all"),
     ({"action": "refresh", "args": {"force": True}}, "unknown args: force"),
-    ({"action": "nodes", "args": {"sort": "name"}}, "unknown args: sort"),
+    ({"action": "nodes", "args": {"order": "name"}}, "unknown args: order"),
     ({"action": "trail", "args": {"pubkey": "a" * 64, "n": 1}}, "unknown args: n"),
 ])
 async def test_strict_command_schema(openhop, cmd, error):

@@ -81,6 +81,10 @@ _VIEWS = {  # fixed fragments only; never built from input
     "all": "1",
 }
 _ORDER = {"all": "last_seen DESC, pubkey", None: f"{_EFF_FIRST} DESC, pubkey"}
+# Optional sort for nodes_page: column name -> (SQL expression, is text). Fixed fragments only.
+_SORTS = {"name": ("NULLIF(name, '')", True), "type": ("type", True),
+          "first_heard": ("first_seen_ours", False), "last_heard": ("last_seen", False),
+          "adverts": ("advert_count", False)}
 _NODE_COLS = ("pubkey, name, type, lat, lon, first_seen_openhop AS first_seen, "
               "first_seen_ours, last_seen, advert_count")
 _NODE_KEYS = ("pubkey", "name", "type", "lat", "lon", "first_seen",
@@ -243,8 +247,14 @@ class Store:
                 d[r["type"]] = r["count"]
         return list(days.values())
 
-    def nodes_page(self, view, type, offset, limit, now: float) -> dict:
-        """R12 query. Raises ValueError for an unknown view/type or a non-int arg."""
+    def nodes_page(self, view, type, offset, limit, now: float, sort=None, dir=None) -> dict:
+        """R12 query. Raises ValueError for an unknown view/type/sort/dir or a non-int arg.
+        ``sort`` (Revision 7) is one of _SORTS; empty or missing values go last either way, and
+        pubkey breaks ties so pages are stable. No sort = the default order."""
+        if sort is not None and (not isinstance(sort, str) or sort not in _SORTS):
+            raise ValueError("unknown sort")
+        if dir is not None and (not isinstance(dir, str) or dir not in ("asc", "desc")):
+            raise ValueError("unknown dir")
         if not isinstance(view, str) or view not in _VIEWS:
             raise ValueError("unknown view")
         if not isinstance(type, str) or (type != "all" and type not in CONTACT_TYPES):
@@ -254,6 +264,10 @@ class Store:
         since = day_start(now) if view == "new_today" else now - 7 * DAY_S
         where = f"({_VIEWS[view]}) AND (:type = 'all' OR type = :type)"
         order = _ORDER.get(view, _ORDER[None])
+        if sort is not None:
+            expr, is_text = _SORTS[sort]
+            order = (f"{expr} IS NULL, {expr}{' COLLATE NOCASE' if is_text else ''}"
+                     f" {'DESC' if dir == 'desc' else 'ASC'}, pubkey")
         args = {"since": since, "type": type, "limit": limit, "offset": offset}
         with self._lock:  # extra named params are ignored by sqlite3
             total = self._db.execute(

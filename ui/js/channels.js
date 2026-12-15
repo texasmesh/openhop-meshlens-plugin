@@ -134,10 +134,7 @@ function drawChannels() {
   else {
     const rows = chanAll ? d.list : d.list.slice(0, chShow());
     rebuildKeep(els.chanBody, caution('Confirmed means packets decrypt with that public name’s key. Anyone can use a public name, so it says nothing about who sent them.'),
-      h('div', { class: 'table-wrap' }, h('table', { class: 'grid cardtable chan' },
-        h('caption', { class: 'sr', text: 'Public channels heard by this repeater, busiest first' }),
-        h('thead', null, h('tr', null, ['Channel', 'Name status', 'Source', 'Packets 24 h', 'Packets 7 d', 'Last 30 days', 'First heard', 'Last heard'].map((t, i) => h('th', { scope: 'col', class: i === 3 || i === 4 ? 'num' : null, text: t })), h('th', { scope: 'col' }, sr('Actions')))),
-        h('tbody', null, rows.map(chanRow)))),
+      chanTable(rows),
       d.list.length > chShow() && h('div', { class: 'actions gap-top' }, btn('chanall', chanAll ? 'Show fewer' : 'Show all ' + fmtN(d.list.length) + ' channels', null, () => { chanAll = !chanAll; drawChannels(); })),
       chanTagsNote(d));
   }
@@ -155,22 +152,35 @@ function drawChannels() {
 const chanTagsNote = (d) => h('p', { class: 'hint gap-top' }, d.tags ? 'Finding channel names mentioned in chat is on.' : 'Finding channel names mentioned in chat is off. ',
   !d.tags && h('a', { href: '#settings', text: 'Change it in Settings' }), !d.tags && '.');
 
+/* Every column sorts; the sparkline by its 30-day total. Hidden channels have no sort name, so they
+ * stay at the end of a name sort. The Actions column (and any menu open in it) never sorts. */
+function chanTable(rows) {
+  const SORTS = ['text', 'text', 'text', 'num', 'num', 'num', 'date', 'date'];
+  const table = h('table', { class: 'grid cardtable chan' },
+    h('caption', { class: 'sr', text: 'Public channels heard by this repeater, busiest first' }),
+    h('thead', null, h('tr', null, ['Channel', 'Name status', 'Source', 'Packets 24 h', 'Packets 7 d', 'Last 30 days', 'First heard', 'Last heard'].map((t, i) => h('th', { scope: 'col', class: i === 3 || i === 4 ? 'num' : null, 'data-sort': SORTS[i], text: t })), h('th', { scope: 'col', 'data-sort': 'none' }, sr('Actions')))),
+    h('tbody', null, rows.map(chanRow)));
+  const wrap = h('div', { class: 'table-wrap' }, table);
+  sortable(table, 'channels');
+  return wrap;
+}
+
 function chanRow(c) {
   const label = c.hidden ? 'hidden channel ?' + c.hash : c.name || '?' + c.hash, busy = chanBusy === c.hash;
   const [bcls, btext] = CH_STATE[c.state], q = (c.name && !c.masked) ? { name: c.name } : { hash: c.hash };
   return h('tr', { class: c.hidden ? 'is-hidden' : null },
-    h('td', { class: 'c-name', 'data-label': 'Channel' },
+    h('td', { class: 'c-name', 'data-label': 'Channel', 'data-v': c.hidden ? '' : c.name || '?' + c.hash },
       c.hidden ? [h('span', { class: 'nm muted', text: 'Hidden channel' }), h('span', { class: 'sub', text: '?' + c.hash })]
         : c.name ? [h('bdi', { class: 'nm', text: c.name }), h('span', { class: 'sub', text: c.masked ? '?' + c.hash + ' · looks private, masked' : '?' + c.hash }),
           c.masked && h('button', { type: 'button', class: 'sm gap-top-s', 'data-fk': 'reveal-' + c.hash, disabled: !!chanBusy, on: { click: () => chanCmd(c.hash, 'reveal', q, 'Revealed the name of ?' + c.hash + '. It stays visible from now on.') } }, 'Reveal', sr(' name of channel ?' + c.hash))]
           : [h('code', { class: 'qhash', text: '?' + c.hash }), h('span', { class: 'sub', text: 'unknown name' })]),
-    h('td', { 'data-label': 'Name status' }, h('span', { class: 'badge ' + bcls, text: btext })),
-    h('td', { 'data-label': 'Source', text: c.source ? CH_SOURCE[c.source] : '—' }),
-    h('td', { class: 'num', 'data-label': 'Packets 24 h', text: fmtN(c.p24) }),
-    h('td', { class: 'num', 'data-label': 'Packets 7 d', text: fmtN(c.p7) }),
-    h('td', { class: 'c-spark', 'data-label': 'Last 30 days' }, sparkline(c.days)),
-    h('td', { 'data-label': 'First heard', text: dayOnly(c.first) }),
-    h('td', { 'data-label': 'Last heard', text: ago(c.last) || '—' }),
+    h('td', { 'data-label': 'Name status', 'data-v': btext }, h('span', { class: 'badge ' + bcls, text: btext })),
+    h('td', { 'data-label': 'Source', 'data-v': c.source ? CH_SOURCE[c.source] : '', text: c.source ? CH_SOURCE[c.source] : '—' }),
+    h('td', { class: 'num', 'data-label': 'Packets 24 h', 'data-v': String(c.p24), text: fmtN(c.p24) }),
+    h('td', { class: 'num', 'data-label': 'Packets 7 d', 'data-v': String(c.p7), text: fmtN(c.p7) }),
+    h('td', { class: 'c-spark', 'data-label': 'Last 30 days', 'data-v': String(sparkValues(c.days).reduce((a, b) => a + b, 0)) }, sparkline(c.days)),
+    h('td', { 'data-label': 'First heard', 'data-v': sortTs(c.first), text: dayOnly(c.first) }),
+    h('td', { 'data-label': 'Last heard', 'data-v': sortTs(c.last), text: ago(c.last) || '—' }),
     h('td', { class: 'c-act' }, chanActions(c, label, q, busy)));
 }
 function chanActions(c, label, q, busy) {

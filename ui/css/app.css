@@ -444,3 +444,20 @@ button.sm { min-height: 32px; padding: 0 var(--s3); font-size: var(--t1); }
   .addrow input { max-width: none; }
   .chips button.sm { width: auto; }
 }
+
+/* Sortable tables (js/sortable.js). Headers are buttons; .sort-bar is the "Sort by" menu shown where tables turn into cards. */
+th .sort-btn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+th .sort-btn:hover { text-decoration: underline; }
+th .sort-btn:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; border-radius: 3px; }
+th .sort-arrow { font-size: 0.7em; min-width: 1em; }
+th.num .sort-btn { flex-direction: row-reverse; }
+.sort-bar { display: none; align-items: center; gap: var(--s2); margin: 0 0 var(--s2); }
+.sort-bar label { white-space: nowrap; }
+.sort-bar select { flex: 1 1 auto; min-width: 0; }
+.table-wrap > .sort-bar { margin: 0; padding: var(--s2) var(--s4); border-bottom: 1px solid var(--line); }
+@media (pointer: coarse) { th .sort-btn { min-height: var(--tap); } }
+@media (max-width: 640px) {
+  .sort-bar { display: flex; }
+  .table-details .sort-bar, .about-tablewrap .sort-bar { display: none; }
+}
+@media (max-width: 600px) { .about-tablewrap .sort-bar { display: flex; } }
