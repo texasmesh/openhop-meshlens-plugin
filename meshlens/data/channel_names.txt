@@ -7296,3 +7296,33 @@
 #Zone
 #zoo
 #Zoo
+
+#! Channels seen on the air in Texas: names reported by the public channel lists of
+#! scope.txme.sh and analyzer.meshtexas.org (names only), 2026-12-15.
+#amrron
+#asdf
+#ella
+#hcarc
+#i14
+#jokes
+#ky-test
+#ky-wx
+#lhtx
+#lhtx-test
+#licensed
+#mcarc
+#meshride
+#meshtexas
+#meshwx
+#mobmesh
+#nightowls
+#quotes
+#sabot
+#sadrc
+#sarc
+#satmesh
+#spyvspy
+#tmn
+#txdot
+#wimberley
+#yo

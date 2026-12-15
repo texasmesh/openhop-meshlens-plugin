@@ -72,6 +72,12 @@ casings. They are not copied from any other project's name list. City names
 and their population ranking are US Census Bureau facts (public domain). The
 list is part of this project, under its license.
 
+The list also includes the names of channels seen on the air in Texas, as
+reported by the public channel lists of the CoreScope instances at
+scope.txme.sh and analyzer.meshtexas.org (channel names only, collected
+2026-12-15). Names in use are facts, not creative work. No code or data file
+from CoreScope (GPL-3.0) is copied, including its `channel-rainbow.json`.
+
 The tokens Mesh Lens combines into compound names
 (`meshlens/data/tokens.txt`: place abbreviations, US postal state codes and
 mesh words such as `mesh`, `bot` and `wx`) were written for this project in
