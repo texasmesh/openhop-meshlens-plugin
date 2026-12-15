@@ -267,3 +267,44 @@ into Mesh Lens (as in Mesh Bridge and Channel Archive).
 4. Showing region and channel names (mesh-sourced strings in neighbour scopes) on the page:
    any new XSS or spoofing angles beyond R6/R7?
 5. Anything about confirming names against openHop's 31 days of retained packets.
+
+---
+
+## Revision 3: threat-model delta accepted (L1-L11); these override Revision 2
+
+Correction: openHop's `filtered_packets` already returns `route` and `payload` for every row.
+Only the transport codes are missing (the `transport_codes` column is never written), so header
+sampling is needed only for transport-flood rows (`route = 0`).
+
+- **L1** All decryption goes through meshkit `probe_group_text(secret, payload, *, harvest_tags)
+  -> (ok, tags)`: it never returns plaintext or sender, swallows exceptions and logs nothing. A
+  canary test checks that a known plaintext never appears in the DB, runtime.json, logs or `_cmd` results.
+- **L2** `#tag` harvesting is a setting `channel_tags` (default **false**). Tags fullmatch
+  `#[a-z0-9_-]{1,31}` after lowercasing. A confirmed harvested name longer than 16 chars, or that
+  looks random, is shown masked (`#sm…`) until the operator reveals it. Any channel can be hidden.
+- **L3** Candidates ≤ 1000 (harvested ones evicted first, oldest first); ≤ 50 new per poll;
+  operator-added ≤ 100.
+- **L4** Retesting runs as one batched backward scan at most hourly, `start_timestamp` ≥ now − 31 days
+  (whatever openHop's retention), ≤ 20 pages of 1000, one request in flight, pages 1 s apart. It
+  decrypts only rows whose first byte matches a pending candidate's hash byte; payloads stay in
+  memory for that pass only.
+- **L5** Confirmation needs ≥ 2 distinct packet_hash values passing the probe; relay copies count once.
+- **L6** Region names (from neighbours, served and the operator) are comma-split, lowercased and must fullmatch
+  `^#?[a-z0-9_-]{1,30}$`, else dropped. Key building is wrapped per name. ≤ 16 scopes per neighbour,
+  ≤ 64 region candidates, neighbour pubkey 64 hex. A packet matching two candidates counts for neither.
+- **L7** `packet_by_hash` takes only a `^[0-9a-f]{16}$` hash from this poll's own type 4/5 list.
+  It's called only for `route = 0` rows, ≤ 20 per poll, one at a time. The response is discarded
+  unless its `type` and `route` match. Only the transport code is kept; `raw_packet` is never stored or logged.
+- **L8** The "no region" share comes from the list's `route` column across all rows, not samples.
+- **L9** Allowlist additions:
+  - GET `/api/filtered_packets` with `type` ∈ {4, 5} forced, `limit` ≤ 1000, float timestamps, optional `route`;
+  - GET `/api/packet_by_hash` (per L7);
+  - GET `/api/neighbor_scopes` with no params.
+  Tests cover all three.
+- **L10** Labels: "declared by neighbour, unverified" and "seen on traffic (anyone can use a
+  public name)". Never "verified". Packets this node transmitted itself are excluded from region
+  stats (identify the field in openHop's packet rows). R6 and R7 apply to all names.
+- **L11** `_cmd` actions `add_name`, `remove_name`, `hide`, `reveal` (channel names) and
+  `add_region`, `remove_region` follow R12, with names validated by the L2 and L6 patterns; no free text.
+
+Discovery with built-in and operator names stays on by default (counts only); tag harvesting is opt-in.
