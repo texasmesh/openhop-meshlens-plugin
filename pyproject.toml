@@ -30,7 +30,7 @@ include = ["meshlens*"]
 # (scripts/check_wheel_ui.py catches that in CI).
 [tool.setuptools.data-files]
 "share/openhop/plugins/meshlens" = ["openhop-plugin.json", "config.default.json"]
-"share/openhop/plugins/meshlens/ui" = ["ui/index.html", "ui/icon.png"]
+"share/openhop/plugins/meshlens/ui" = ["ui/index.html", "ui/icon.png", "ui/*.json"]
 "share/openhop/plugins/meshlens/ui/css" = ["ui/css/*.css"]
 "share/openhop/plugins/meshlens/ui/js" = ["ui/js/*.js"]
 "share/openhop/plugins/meshlens/ui/fonts" = ["ui/fonts/*.ttf", "ui/fonts/OFL.txt"]
