@@ -106,11 +106,13 @@ function legend(d, latest) {
   rebuild(els.legend, NODE_TYPES.map((t) => h('li', null, typeKey(t.id), h('span', { class: 'legend-v', text: fmtN(d.v[t.id]) }))));
 }
 function drawCensusTable(days) {
-  const th = (t, cls) => h('th', { scope: 'col', class: cls, text: t });
+  const th = (t, cls, sort) => h('th', { scope: 'col', class: cls, 'data-sort': sort, text: t });
+  const table = h('table', { class: 'grid compact' },
+    h('caption', { class: 'sr', text: 'Nodes heard per day, by type, newest first' }),
+    h('thead', null, h('tr', null, h('th', { scope: 'col', 'data-sort': 'date', 'data-sort-default': 'asc', text: 'Day' }), NODE_TYPES.map((t) => th(t.many, 'num', 'num')))),
+    h('tbody', null, days.slice().reverse().map((d) => h('tr', null, h('th', { scope: 'row', 'data-v': String(Date.parse(d.day + 'T00:00:00Z')), text: dayLabel(d.day, true) }),
+      NODE_TYPES.map((t) => h('td', { class: 'num', 'data-v': String(d.v[t.id]), text: fmtN(d.v[t.id]) }))))));
   rebuild(els.censusTable, h('details', { class: 'table-details' }, h('summary', { text: 'Show the numbers as a table' }),
-    h('div', { class: 'table-wrap scroll-y' }, h('table', { class: 'grid compact' },
-      h('caption', { class: 'sr', text: 'Nodes heard per day, by type, newest first' }),
-      h('thead', null, h('tr', null, th('Day'), NODE_TYPES.map((t) => th(t.many, 'num')))),
-      h('tbody', null, days.slice().reverse().map((d) => h('tr', null, h('th', { scope: 'row', text: dayLabel(d.day, true) }),
-        NODE_TYPES.map((t) => h('td', { class: 'num', text: fmtN(d.v[t.id]) })))))))));
+    h('div', { class: 'table-wrap scroll-y' }, table)));
+  sortable(table, 'census');
 }

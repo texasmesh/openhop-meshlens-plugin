@@ -38,6 +38,22 @@ function buildRegions() {
     h('div', { class: 'foot' }, els.rgFoot));
 }
 
+/* "Seen on traffic": sortable on every column; the 30-day sparkline sorts by its total. */
+function rgTrafficTable(traffic) {
+  const table = h('table', { class: 'grid cardtable' },
+    h('caption', { class: 'sr', text: 'Regions seen on traffic, busiest first' }),
+    h('thead', null, h('tr', null, h('th', { scope: 'col', text: 'Region' }), h('th', { scope: 'col', class: 'num', 'data-sort': 'num', text: 'Packets 24 h' }), h('th', { scope: 'col', class: 'num', 'data-sort': 'num', text: 'Packets 7 d' }),
+      h('th', { scope: 'col', 'data-sort': 'num', text: 'Last 30 days' }), h('th', { scope: 'col', 'data-sort': 'date', text: 'Last seen' }))),
+    h('tbody', null, traffic.map((t) => h('tr', null,
+      h('td', { class: 'c-name', 'data-label': 'Region', 'data-v': t.name }, h('code', { class: 'region', text: t.name })),
+      h('td', { class: 'num', 'data-label': 'Packets 24 h', 'data-v': String(t.p24), text: fmtN(t.p24) }), h('td', { class: 'num', 'data-label': 'Packets 7 d', 'data-v': String(t.p7), text: fmtN(t.p7) }),
+      h('td', { class: 'c-spark', 'data-label': 'Last 30 days', 'data-v': String(sparkValues(t.days).reduce((a, b) => a + b, 0)) }, sparkline(t.days)),
+      h('td', { 'data-label': 'Last seen', 'data-v': sortTs(t.last), text: ago(t.last) || '—' })))));
+  const wrap = h('div', { class: 'table-wrap' }, table);
+  sortable(table, 'regions');
+  return wrap;
+}
+
 function drawRegions() {
   const d = regionData(), up = rtState === 'ok';
   if (!changed('regions', [d, rgBusy, rgMsg, up, rtState, minute()])) return;
@@ -49,14 +65,7 @@ function drawRegions() {
         : empty('No neighbour has declared a region', 'Neighbouring repeaters report the regions they serve when Mesh Lens asks on each poll. None have yet, or your neighbours don’t use regions.')]);
   // Seen on traffic
   rebuild(els.rgTraffic, !up ? wait('Regions appear once the Mesh Lens service is running.')
-    : d.traffic.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'grid cardtable' },
-      h('caption', { class: 'sr', text: 'Regions seen on traffic, busiest first' }),
-      h('thead', null, h('tr', null, h('th', { scope: 'col', text: 'Region' }), h('th', { scope: 'col', class: 'num', text: 'Packets 24 h' }), h('th', { scope: 'col', class: 'num', text: 'Packets 7 d' }),
-        h('th', { scope: 'col', text: 'Last 30 days' }), h('th', { scope: 'col', text: 'Last seen' }))),
-      h('tbody', null, d.traffic.map((t) => h('tr', null,
-        h('td', { class: 'c-name', 'data-label': 'Region' }, h('code', { class: 'region', text: t.name })),
-        h('td', { class: 'num', 'data-label': 'Packets 24 h', text: fmtN(t.p24) }), h('td', { class: 'num', 'data-label': 'Packets 7 d', text: fmtN(t.p7) }),
-        h('td', { class: 'c-spark', 'data-label': 'Last 30 days' }, sparkline(t.days)), h('td', { 'data-label': 'Last seen', text: ago(t.last) || '—' }))))))
+    : d.traffic.length ? rgTrafficTable(d.traffic)
       : empty('No region seen on traffic yet', 'A region appears here when packets carry a name Mesh Lens knows. Packets sent without a region are counted under Region use.'));
   // Region use
   rebuild(els.rgShare, !up ? wait('Region use appears once the Mesh Lens service is running.') : shareView(d));

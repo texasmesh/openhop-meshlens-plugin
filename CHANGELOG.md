@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- **Sortable tables.** Click a column heading to sort, and again to reverse; on a phone, use the **Sort by** menu above the table. The order and keyboard focus stay while the page refreshes. Applies to New nodes, Census, Channels, Regions and the About tables (Collisions is a list of groups, not a table).
+- **New nodes sorts across every page.** The table is loaded 50 nodes at a time, so Mesh Lens sorts it on the repeater (by name, type, first heard, last heard or adverts) and page 2 carries on in the same order. Nodes without a name go last.
+
 ## 1.0.1
 
 - New logo and icon, provided by the project owner.

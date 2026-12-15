@@ -292,3 +292,76 @@ def test_reopen_persists(tmp_path):
     s = Store(p)
     assert len(s.all_nodes()) == 1
     s.close()
+
+
+def _sort_fixture(s):
+    rows = [("a", "bravo", "Repeater", 100, 10, 5), ("b", "Alpha", "Sensor", 300, 30, 1),
+            ("c", "", "Chat Node", 200, 20, 9), ("d", None, "Room Server", 400, 40, 7),
+            ("e", "charlie", "Repeater", 50, 50, 5)]
+    for c, name, typ, first, last, cnt in rows:
+        s.upsert_nodes([adv(pk(c), type=typ, name=name, first=NOW - first, last=NOW - last,
+                            count=cnt)], NOW)
+        s._db.execute("UPDATE nodes_seen SET first_seen_ours = ? WHERE pubkey = ?",
+                      (NOW - first, pk(c)))
+    s._db.commit()
+
+
+def _order(s, sort, dir, offset=0, limit=50):
+    page = s.nodes_page("all", "all", offset, limit, NOW, sort, dir)
+    return [n["pubkey"][0] for n in page["nodes"]]
+
+
+def test_nodes_page_sort_columns_both_directions(s):
+    _sort_fixture(s)
+    assert _order(s, "name", "asc") == ["b", "a", "e", "c", "d"]  # empty/missing last
+    assert _order(s, "name", "desc") == ["e", "a", "b", "c", "d"]
+    assert _order(s, "type", "asc") == ["c", "a", "e", "d", "b"]  # Repeater tie: pubkey
+    assert _order(s, "type", "desc") == ["b", "d", "a", "e", "c"]
+
+
+def test_nodes_page_sort_times_and_adverts(s):
+    _sort_fixture(s)
+    nodes = s.nodes_page("all", "all", 0, 50, NOW)["nodes"]
+    by_first = {n["pubkey"][0]: n["first_seen_ours"] for n in nodes}
+    asc = _order(s, "first_heard", "asc")
+    assert [by_first[k] for k in asc] == sorted(by_first.values())
+    assert _order(s, "first_heard", "desc") == asc[::-1]
+    by_last = {n["pubkey"][0]: n["last_seen"] for n in nodes}
+    want = sorted(by_last.values())
+    assert [by_last[k] for k in _order(s, "last_heard", "desc")] == want[::-1]
+    assert [by_last[k] for k in _order(s, "last_heard", "asc")] == want
+
+
+def test_nodes_page_sort_nulls_last_both_ways(s):
+    _sort_fixture(s)
+    # only names can be empty (other columns are NOT NULL): "" and a missing name sort last
+    assert _order(s, "adverts", "desc") == ["c", "d", "a", "e", "b"]   # 9, 7, then 5/5 by pubkey, 1
+    for d in ("asc", "desc"):
+        assert _order(s, "name", d)[-2:] == ["c", "d"]
+
+
+def test_nodes_page_sort_paging_stable(s):
+    for i in range(7):  # all share one type and one advert count: only pubkey breaks ties
+        s.upsert_nodes([adv(pk("a", i), name="same", count=3)], NOW)
+    for sort in ("name", "type", "adverts"):
+        for d in ("asc", "desc"):
+            whole = _order(s, sort, d)
+            paged = _order(s, sort, d, 0, 3) + _order(s, sort, d, 3, 3) + _order(s, sort, d, 6, 3)
+            assert paged == whole and len(whole) == 7
+
+
+def test_nodes_page_sort_rejects_bad_values(s):
+    for bad in ("pubkey", "name; DROP TABLE nodes_seen", "", 5, ["name"]):
+        with pytest.raises(ValueError):
+            s.nodes_page("all", "all", 0, 10, NOW, bad, "asc")
+    for bad in ("up", "ASC", "", 1):
+        with pytest.raises(ValueError):
+            s.nodes_page("all", "all", 0, 10, NOW, "name", bad)
+
+
+def test_nodes_page_default_order_unchanged(s):
+    _sort_fixture(s)
+    assert _order(s, None, None) == ["a", "c", "b", "d", "e"]      # all: last_seen DESC
+    assert _order(s, "name", None) == _order(s, "name", "asc")
+    s2 = [n["pubkey"][0] for n in s.nodes_page("new_week", "all", 0, 50, NOW)["nodes"]]
+    assert s2 == ["e", "a", "c", "b", "d"]                         # new_*: first heard DESC

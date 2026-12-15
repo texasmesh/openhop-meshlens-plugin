@@ -105,6 +105,12 @@ function rebuildKeep(el, ...kids) {
   rebuild(el, ...kids);
   if (fk) focusFk(el, fk);
 }
+/* makeSortable once the table is in the page: these tables are built detached and swapped in by
+ * rebuild(), and sortable.js can only put keyboard focus back on a connected button. A microtask
+ * runs before the next paint, so the table is never seen unsorted. */
+const sortable = (table, key, opts) => queueMicrotask(() => makeSortable(table, key, opts));
+/* A sort value for a cell whose text is relative ("3 h ago"): the time itself, or empty. */
+const sortTs = (v) => { const t = tsMs(v); return t === null ? '' : String(t); };
 /* Redraw only when what a section shows has changed. */
 const memo = {};
 function changed(key, deps) { const s = JSON.stringify(deps); if (memo[key] === s) return false; memo[key] = s; return true; }
@@ -246,7 +252,7 @@ async function tidyConfig() {
 
 // ---------------------------------------------------------------- New nodes tab
 const VIEWS = [['new_today', 'Today'], ['new_week', 'This week'], ['new_since_install', 'Since install'], ['all', 'All']];
-const nodesQ = { view: 'new_week', type: 'all', offset: 0 };
+const nodesQ = { view: 'new_week', type: 'all', offset: 0, sort: null, dir: null };
 let nodesRes = null, nodesKey = '', nodesState = 'idle', nodesErr = '', nodesAt = 0, nodesPoll = null, nodesBusy = false;
 const qKey = () => JSON.stringify(nodesQ);
 
@@ -260,7 +266,7 @@ function buildNodes() {
     h('option', { value: 'all', text: 'All types' }), NODE_TYPES.map((t) => h('option', { value: t.id, text: t.many })));
   els.nodesBody = h('div', { class: 'nodes-body' });
   tabPanels.nodes.append(unverified(), panel('nodes', 'New nodes',
-    'Nodes your repeater has heard, newest first. “First heard” is Mesh Lens’s own record; openHop’s date resets when it prunes old adverts after 31 days.',
+    'Nodes your repeater has heard, newest first unless you sort them. “First heard” is Mesh Lens’s own record; openHop’s date resets when it prunes old adverts after 31 days.',
     els.nodesHead,
     h('div', { class: 'controls' }, els.viewSeg, h('div', { class: 'field inline' }, h('label', { for: 'f-type', text: 'Type' }), els.typeSel)),
     els.nodesBody));
@@ -282,7 +288,7 @@ async function loadNodes() {
     nodesState = 'loading'; drawNodes();
     nodesPoll = conn().last_poll;
     try {
-      const r = await runCmd('nodes', { view: nodesQ.view, type: nodesQ.type, offset: nodesQ.offset, limit: PAGE });
+      const r = await runCmd('nodes', Object.assign({ view: nodesQ.view, type: nodesQ.type, offset: nodesQ.offset, limit: PAGE }, nodesQ.sort ? { sort: nodesQ.sort, dir: nodesQ.dir } : {}));
       if (k === qKey()) {
         nodesRes = { nodes: (Array.isArray(r.nodes) ? r.nodes : []).map(cleanNode).filter(Boolean), total: int0(r.total), offset: int0(r.offset) };
         nodesKey = k; nodesState = 'ok'; nodesAt = Date.now();
@@ -330,18 +336,26 @@ function pager(res, where) {
       h('button', { type: 'button', 'data-fk': 'next-' + where, text: 'Next', disabled: to >= res.total || nodesBusy, on: { click: () => pageTo(res.offset + PAGE) } })));
 }
 function nodesTable(nodes) {
-  const th = (t, cls) => h('th', { scope: 'col', class: cls, text: t });
-  return h('div', { class: 'table-wrap' }, h('table', { class: 'grid nodes' },
-    h('caption', { class: 'sr', text: 'Nodes, newest first' }),
-    h('thead', null, h('tr', null, th('Name'), th('Type'), th('First heard'), th('Last heard'), th('Position'), th('Adverts', 'num'))),
+  const th = (t, cls, sort) => h('th', { scope: 'col', class: cls, 'data-sort': sort, text: t });
+  const table = h('table', { class: 'grid nodes' },
+    h('caption', { class: 'sr', text: 'Nodes' }),
+    h('thead', null, h('tr', null, th('Name'), th('Type'), th('First heard', null, 'date'), th('Last heard', null, 'date'), th('Position', null, 'none'), th('Adverts', 'num', 'num'))),
     h('tbody', null, nodes.map((n) => h('tr', null,
-      h('td', { class: 'c-name', 'data-label': 'Name' }, nodeName(n.name)),
-      h('td', { 'data-label': 'Type' }, typeKey(n.type)),
-      h('td', { 'data-label': 'First heard' }, h('span', { class: 'strong', text: when(n.first_seen_ours) || '—' }),
+      h('td', { class: 'c-name', 'data-label': 'Name', 'data-v': n.name || '' }, nodeName(n.name)),
+      h('td', { 'data-label': 'Type', 'data-v': n.type }, typeKey(n.type)),
+      h('td', { 'data-label': 'First heard', 'data-v': sortTs(n.first_seen_ours) }, h('span', { class: 'strong', text: when(n.first_seen_ours) || '—' }),
         n.first_seen !== null && h('span', { class: 'sub', text: 'openHop: ' + when(n.first_seen) })),
-      h('td', { 'data-label': 'Last heard', text: ago(n.last_seen) || '—' }),
+      h('td', { 'data-label': 'Last heard', 'data-v': sortTs(n.last_seen), text: ago(n.last_seen) || '—' }),
       h('td', { 'data-label': 'Position' }, n.lat !== null ? osmLink(n.lat, n.lon, fmtPos(n.lat, n.lon)) : h('span', { class: 'muted' }, '—', sr('No position'))),
-      h('td', { class: 'num', 'data-label': 'Adverts', text: n.advert_count === null ? '—' : fmtN(n.advert_count) }))))));
+      h('td', { class: 'num', 'data-label': 'Adverts', 'data-v': n.advert_count === null ? '' : String(n.advert_count), text: n.advert_count === null ? '—' : fmtN(n.advert_count) })))));
+  const wrap = h('div', { class: 'table-wrap' }, table);
+  // Sorting happens in the service (the list is paged): a choice reloads the first page in that order.
+  // Column index -> the service's sort name; Position can't be sorted.
+  const SORT_BY = ['name', 'type', 'first_heard', 'last_heard', null, 'adverts'];
+  sortable(table, 'nodes', {
+    server: (col, dir) => { nodesQ.sort = col === null ? null : SORT_BY[col]; nodesQ.dir = col === null ? null : dir; nodesQ.offset = 0; loadNodes(); },
+    initial: nodesQ.view === 'all' ? { col: 3, dir: 'desc' } : { col: 2, dir: 'desc' } });
+  return wrap;
 }
 
 // ---------------------------------------------------------------- Collisions tab
