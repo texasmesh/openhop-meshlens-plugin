@@ -308,3 +308,74 @@ sampling is needed only for transport-flood rows (`route = 0`).
   `add_region`, `remove_region` follow R12, with names validated by the L2 and L6 patterns; no free text.
 
 Discovery with built-in and operator names stays on by default (counts only); tag harvesting is opt-in.
+
+---
+
+## Revision 4: Channels and Regions, contracts (implements Revision 3, L1-L11)
+
+meshkit 0.2.0 is vendored at `meshlens/_vendor/meshkit` (`channels.probe_group_text`,
+`channels.hashtag_secret`, `channels.channel_hash_byte`, `frames.decode_header`, `frames.region_key`,
+`frames.transport_code`, `frames.region_matches`, `openhop.iter_group_text`). Packet types: 4 = advert,
+5 = group text. Route 0 = transport flood.
+
+**config.json** adds `"channel_tags": false` (bool; L2).
+
+**Store** (meshlens.db) adds:
+- `channel_hashes(hash INTEGER PK, first_heard, last_heard, packets)`: every group-text hash byte heard.
+- `channel_days(hash, day, packets, PK(hash, day))`: daily counts, 400 days.
+- `channel_names(name PK, hash, source builtin|operator|tag, state candidate|confirmed, confirmations,
+   confirmed_at, added_at, hidden bool, revealed bool)`: ≤ 1000 rows (L3). `confirmations` counts distinct
+   packet_hashes, and a name is confirmed at 2 (L5).
+- `channel_seen(name, packet_hash, PK(name, packet_hash))`: confirmation dedupe, pruned 31 days.
+- `regions(name PK, source neighbour|served|operator, added_at)`: ≤ 64 candidates (L6).
+- `region_days(name, day, packets, PK(name, day))`: traffic matches per day.
+- `region_seen(packet_hash PK, name, at)`: dedupe for sampled packets, 31 days.
+- `scoped_days(day PK, scoped, unscoped)`: route-based counts for the no-region share (L8).
+
+**Polling** (every poll, when connected; one request in flight):
+1. `iter_group_text(since)` for type 5 (and a separate `filtered_packets` pass for type 4, for regions).
+   Each row updates `channel_hashes`/`channel_days`, and `scoped_days` from `route` (L8). Rows with
+   `transmitted` true and no `rssi` are skipped for region stats (L10).
+2. For each row whose first payload byte matches a candidate or confirmed name's hash byte,
+   `probe_group_text(secret, payload, harvest_tags=config.channel_tags)`. A pass → `channel_seen`
+   plus a confirmation. Tags → new `channel_names(source=tag)`, ≤ 50 per poll (L3).
+3. Regions: `GET /api/neighbor_scopes` every poll. Upsert the candidates (L6 validation, ≤ 16 per
+   neighbour). For up to 20 rows with `route == 0` not yet in `region_seen`, `GET
+   /api/packet_by_hash?packet_hash=<hash>` (L7). Discard it unless type and route match. Decode the header
+   (`frames.decode_header` on `bytes.fromhex(raw_packet)`) → transport_codes → `region_matches`. Exactly
+   one match → `region_days` plus `region_seen`; zero or two or more → `region_seen` with name NULL.
+4. Retest (L4): when new names are pending, at most once an hour, a backward scan of ≤ 20 pages of 1000
+   type-5 rows, from `now − 31 days`, 1 s apart, probing only rows with a pending name's hash byte.
+
+**`_cmd` actions** (R12 strictness; names validated by L2/L6 patterns; no free text):
+
+| action | args | result |
+|---|---|---|
+| `add_name` / `remove_name` | `name` (`#[a-z0-9_-]{1,31}`) | `{"name", "state"}` / `{"removed": bool}` (≤ 100 operator names) |
+| `hide` / `reveal` | `name` | `{"name", "hidden" \| "revealed": bool}` |
+| `add_region` / `remove_region` | `name` (`#?[a-z0-9_-]{1,30}`) | `{"name"}` / `{"removed": bool}` |
+
+**runtime.json** adds:
+```json
+"channels": {
+  "tags_enabled": false, "retest": {"state": "idle|pending|running", "next_at": null},
+  "list": [{"hash": "a3", "name": "#bot" | null, "masked": false, "hidden": false,
+            "source": "builtin|operator|tag|null", "state": "confirmed|candidate|unnamed",
+            "packets_24h": 0, "packets_7d": 0, "first_heard": 0, "last_heard": 0,
+            "days": [{"day": "YYYY-MM-DD", "packets": 0}]}],
+  "candidates": {"operator": ["#x"], "pending": 0, "total": 0}
+},
+"regions": {
+  "served": ["#tx-dfw"],
+  "declared": [{"name": "#tx-dfw", "neighbours": [{"pubkey", "name", "responded_at"}], "served_here": true}],
+  "traffic": [{"name": "#tx-dfw", "packets_24h": 0, "packets_7d": 0, "last_seen": 0,
+               "days": [{"day", "packets"}]}],
+  "scope_share": {"scoped_7d": 0, "unscoped_7d": 0},
+  "sampled": {"last_poll": 0, "total_7d": 0, "unmatched_7d": 0},
+  "operator": ["#x"]
+}
+```
+- `list`: at most 256 hashes, the last 30 days of `days`. `name` is the masked form (`#sm…`) when
+  masked (L2: harvested, and > 16 chars or random-looking, and not revealed). A hidden channel is
+  listed with `name: null, hidden: true`.
+- No message text, sender or payload ever appears anywhere (L1). A canary test enforces this.

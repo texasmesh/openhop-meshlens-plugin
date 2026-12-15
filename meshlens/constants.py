@@ -50,3 +50,20 @@ UNREACHABLE_BACKOFF_S = 60.0                              # doubles, capped at t
 # and short-lived. The page reads a result within seconds of it appearing.
 MAILBOX_RESULTS_MAX_BYTES = 512 * 1024
 MAILBOX_RESULT_TTL_S = 300.0
+
+# ---- Channels and Regions (DESIGN.md Revisions 3-4) ----
+PAYLOAD_ADVERT, PAYLOAD_GRP_TXT = 4, 5
+ROUTE_TRANSPORT_FLOOD = 0
+BUILTIN_CHANNELS = ("#test", "#bot", "#emergency", "#weather", "#wardriving", "#general", "#local")
+CHANNEL_NAME_RE = re.compile(r"^#[a-z0-9_-]{1,31}$")          # L2
+REGION_NAME_RE = re.compile(r"^#?[a-z0-9_-]{1,30}$")          # L6
+PACKET_HASH_RE = re.compile(r"^[0-9a-f]{16}$")                 # L7
+CANDIDATES_MAX, CANDIDATES_NEW_PER_POLL, OPERATOR_NAMES_MAX = 1000, 50, 100   # L3
+CONFIRMATIONS_NEEDED = 2                                       # L5
+RETEST_MIN_S, RETEST_PAGES_MAX, RETEST_PAGE = 3600.0, 20, 1000 # L4
+RETEST_WINDOW_DAYS, RETEST_PAUSE_S = 31, 1.0
+SCOPES_PER_NEIGHBOUR_MAX, REGION_CANDIDATES_MAX = 16, 64       # L6
+SAMPLES_PER_POLL = 20                                          # L7
+MASK_LEN = 16                                                  # L2
+CHANNEL_LIST_MAX, CHANNEL_DAYS_RUNTIME = 256, 30
+SEEN_KEEP_DAYS = 31
