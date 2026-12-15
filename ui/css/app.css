@@ -388,3 +388,55 @@ table.grid { width: 100%; border-collapse: collapse; font-size: var(--t2); }
   .about-table td::before { content: attr(data-label); color: var(--muted); font-weight: 600; }
 }
 .about-root { display: grid; gap: var(--s4); min-width: 0; }
+
+/* ---------------------------------------------------------------- Channels and Regions (js/channels.js, js/regions.js) */
+button.sm { min-height: 32px; padding: 0 var(--s3); font-size: var(--t1); }
+@media (pointer: coarse) { button.sm { min-height: var(--tap); } }
+.cardtable td.num, .cardtable .c-spark, .chan td[data-label="First heard"], .chan td[data-label="Last heard"] { white-space: nowrap; }
+.cardtable td { vertical-align: middle; }
+.cardtable .c-name { max-width: 14em; }
+.cardtable .c-act { min-width: 96px; }
+.qhash { font-size: var(--t2); font-weight: 700; color: var(--heading); letter-spacing: .04em; }
+.is-hidden .c-name, .is-hidden td { color: var(--muted); }
+.gap-top-s { margin-top: var(--s1); }
+.spark { display: block; overflow: visible; }
+.spark-base { stroke: var(--line-strong); stroke-width: 1; }
+.spark-line { fill: none; stroke: var(--signal); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.spark-area { fill: var(--signal-soft); stroke: none; }
+.spark-end { fill: var(--signal); stroke: var(--surface); stroke-width: 1; }
+.rowact { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); }
+.rowmenu { display: flex; flex-direction: column; align-items: stretch; gap: var(--s2); padding: var(--s2); background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--r-sm); min-width: 180px; }
+.rowmenu p { margin: 0; max-width: 24ch; }
+.addrow { display: flex; gap: var(--s2); align-items: stretch; flex-wrap: wrap; }
+.addrow input { flex: 1 1 200px; max-width: 360px; }
+.sub-title { font-size: var(--t2); margin: 0 0 var(--s2); color: var(--heading); }
+.chips { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.chips li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s2) var(--s3); background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-sm); }
+.chip-name { font-weight: 700; color: var(--heading); overflow-wrap: anywhere; margin-right: auto; }
+.neigh { list-style: none; margin: 0; padding: 0; }
+.neigh li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s1) var(--s4); padding: var(--s2) 0; border-top: 1px solid var(--line); }
+.region { font-size: var(--t2); font-weight: 700; color: var(--heading); overflow-wrap: anywhere; }
+.sharebar { display: block; width: 100%; height: 20px; border-radius: var(--r-sm); overflow: hidden; margin-bottom: var(--s3); }
+.bar-sc { fill: var(--signal); }
+.bar-un { fill: var(--line-strong); }
+.sharekey li { gap: var(--s2); }
+.foot { padding: 0 var(--s1); }
+.panel .unverified { margin-bottom: var(--s4); }
+@media (max-width: 640px) {
+  table.cardtable, .cardtable tbody, .cardtable tr, .cardtable td { display: block; }
+  .cardtable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .cardtable tr { padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2) var(--s4); }
+  .cardtable tbody tr:last-child { border-bottom: 0; }
+  .cardtable td { padding: 0; border: 0; text-align: left; }
+  .cardtable td.num { text-align: left; }
+  .cardtable td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--muted); }
+  .cardtable td.c-name { grid-column: 1 / -1; max-width: none; font-size: var(--t3); }
+  .cardtable td.c-name::before, .cardtable td.c-act::before { display: none; }
+  .cardtable td.c-act, .cardtable td.c-spark { grid-column: 1 / -1; }
+  .cardtable .rowact { align-items: stretch; }
+  button.sm { width: auto; }
+  .rowmenu { min-width: 0; }
+  .rowmenu button { width: 100%; }
+  .addrow input { max-width: none; }
+  .chips button.sm { width: auto; }
+}

@@ -166,7 +166,7 @@ async function runCmd(action, args, ms = CMD_WAIT_MS) {
 }
 
 // ---------------------------------------------------------------- tabs
-const TABS = [['nodes', 'New nodes'], ['census', 'Census'], ['collisions', 'Collisions'], ['map', 'Map'], ['settings', 'Settings'], ['about', 'About']];
+const TABS = [['nodes', 'New nodes'], ['census', 'Census'], ['collisions', 'Collisions'], ['map', 'Map'], ['channels', 'Channels'], ['regions', 'Regions'], ['settings', 'Settings'], ['about', 'About']];
 let tab = 'nodes';
 const tabBtns = {}, tabPanels = {};
 function buildTabs() {
@@ -229,7 +229,7 @@ function drawBanners() {
   rebuildKeep(els.banners, out);
 }
 /* The banner's fix: keep only the settings Mesh Lens knows, and drop any connect command. */
-const CONFIG_KEYS = new Set(['schema_version', 'openhop_url', 'poll_minutes', 'map_tiles', 'companion_trails', '_cmd']);
+const CONFIG_KEYS = new Set(['schema_version', 'openhop_url', 'poll_minutes', 'map_tiles', 'companion_trails', 'channel_tags', '_cmd']);
 let tidying = false, tidyMsg = '';
 async function tidyConfig() {
   if (tidying) return;
@@ -572,7 +572,7 @@ async function loadSettings() {
     cfgError = '';
     if (!dirty) {
       els.poll.value = String(Number.isInteger(c.poll_minutes) ? c.poll_minutes : 5);
-      els.tiles.checked = c.map_tiles === true; els.trails.checked = c.companion_trails === true;
+      els.tiles.checked = c.map_tiles === true; els.trails.checked = c.companion_trails === true; els.tags.checked = c.channel_tags === true;
     }
   } catch (e) { cfgError = e.message; cfgLoaded = false; }
   els.cfgErr.textContent = cfgError ? 'Couldn’t load the current settings: ' + cfgError : '';
@@ -589,7 +589,7 @@ async function saveSettings(ev) {
   if (!fieldError(els.poll, els.pollErr, pollMsg())) { els.poll.focus(); return; }
   saving = true; els.save.disabled = true; els.save.textContent = 'Saving…'; els.saveOut.className = 'result'; els.saveOut.textContent = '';
   try {
-    const v = { poll_minutes: Number(els.poll.value), map_tiles: els.tiles.checked, companion_trails: els.trails.checked };
+    const v = { poll_minutes: Number(els.poll.value), map_tiles: els.tiles.checked, companion_trails: els.trails.checked, channel_tags: els.tags.checked };
     await saveConfig((c) => Object.assign(c, v));
     dirty = false; els.saveOut.className = 'result ok'; els.saveOut.textContent = 'Saved. Mesh Lens picks the new settings up within a few seconds.';
   } catch (e) { els.saveOut.className = 'result bad'; els.saveOut.textContent = 'Not saved: ' + e.message; }
@@ -606,6 +606,7 @@ function buildSettings() {
   els.pollErr = h('p', { class: 'err', id: 'f-poll-err' });
   els.tiles = h('input', { type: 'checkbox', id: 'f-tiles', 'aria-describedby': 'f-tiles-hint', on: { change: mark } });
   els.trails = h('input', { type: 'checkbox', id: 'f-trails', 'aria-describedby': 'f-trails-hint', on: { change: mark } });
+  els.tags = h('input', { type: 'checkbox', id: 'f-tags', 'aria-describedby': 'f-tags-hint', on: { change: mark } });
   els.cfgErr = h('p', { class: 'err', role: 'alert' });
   els.save = h('button', { type: 'submit', class: 'primary', text: 'Save settings' });
   els.saveOut = h('p', { class: 'result', role: 'status' });
@@ -616,6 +617,8 @@ function buildSettings() {
       h('p', { class: 'hint', id: 'f-tiles-hint', text: 'Draws a street map under the Map tab’s nodes. Your browser then fetches map images from tile.openstreetmap.org, which sends OpenStreetMap your IP address, the area you’re viewing and this repeater’s web address (its origin, as OpenStreetMap’s tile policy requires). Off: nodes are drawn on a plain grid.' }))),
     h('div', { class: 'check' }, els.trails, h('div', null, h('label', { for: 'f-trails', text: 'Keep movement trails for companions and sensors (7 days)' }),
       h('p', { class: 'hint', id: 'f-trails-hint', text: 'Companions are usually people’s phones, so a companion’s trail shows where a person went. Off: trails are kept only for repeaters and room servers.' }))),
+    h('div', { class: 'check' }, els.tags, h('div', null, h('label', { for: 'f-tags', text: 'Find channel names mentioned in chat' }),
+      h('p', { class: 'hint', id: 'f-tags-hint', text: 'Reads the hashtags inside decrypted public-channel messages to learn new channel names. Only the hashtag is kept, never the message or who sent it. Names that look private are masked on the Channels tab until you reveal them. Off by default.' }))),
     h('div', { class: 'actions' }, els.save), els.saveOut);
   els.service = h('div');
   tabPanels.settings.append(unverified(),
@@ -645,6 +648,8 @@ function render() {
   else if (tab === 'census') drawCensus();
   else if (tab === 'collisions') drawCollisions();
   else if (tab === 'map') drawMap();
+  else if (tab === 'channels') drawChannels();
+  else if (tab === 'regions') drawRegions();
   else if (tab === 'about') renderAbout(tabPanels.about);
   else {
     drawConnection(); drawService();
@@ -672,7 +677,7 @@ function boot() {
   const view = $('#view');
   els.banners = h('div', { class: 'banners' });
   view.append(buildTabs(), els.banners, ...TABS.map(([id]) => tabPanels[id]));
-  buildNodes(); buildCensus(); buildCollisions(); buildMap(); buildSettings();
+  buildNodes(); buildCensus(); buildCollisions(); buildMap(); buildChannels(); buildRegions(); buildSettings();
   // The census chart and the map are drawn at the width they have; redraw when it changes.
   let lastW = 0;
   new ResizeObserver(() => { const w = view.clientWidth; if (w !== lastW) { lastW = w; render(); } }).observe(view);
