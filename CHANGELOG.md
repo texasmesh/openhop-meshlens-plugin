@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1
+
+Docs only; the plugin itself is unchanged.
+
+- The user guide moved from the README to `docs/USING.md`. `docs/site.json` publishes it, with the licenses and data page, as this plugin's wiki on [openbot.party](https://openbot.party/plugins/meshlens/), pinned to this release.
+- CI checks `docs/site.json` and the pages it lists (`scripts/check_site_docs.py`).
+
 ## 1.1.0
 
 - **Sortable tables.** Click a column heading to sort, and again to reverse; on a phone, use the **Sort by** menu above the table. The order and keyboard focus stay while the page refreshes. Applies to New nodes, Census, Channels, Regions and the About tables (Collisions is a list of groups, not a table).
