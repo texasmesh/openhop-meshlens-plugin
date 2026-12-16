@@ -8,19 +8,19 @@ license = "MIT"
 
 [[links]]
 label = "Source code"
-url = "https://github.com/zfouts/openhop-meshlens-plugin"
+url = "https://github.com/texasmesh/openhop-meshlens-plugin"
 
 [[links]]
 label = "Releases"
-url = "https://github.com/zfouts/openhop-meshlens-plugin/releases"
+url = "https://github.com/texasmesh/openhop-meshlens-plugin/releases"
 
 [[links]]
 label = "Changelog"
-url = "https://github.com/zfouts/openhop-meshlens-plugin/blob/main/CHANGELOG.md"
+url = "https://github.com/texasmesh/openhop-meshlens-plugin/blob/main/CHANGELOG.md"
 
 [[links]]
 label = "Report an issue"
-url = "https://github.com/zfouts/openhop-meshlens-plugin/issues"
+url = "https://github.com/texasmesh/openhop-meshlens-plugin/issues"
 
 [[services]]
 name = "OpenStreetMap tiles"
@@ -66,28 +66,28 @@ notes = "Page and panel titles (ui/fonts/Michroma-Regular.ttf). Copyright 2011 T
 name = "Mesh Lens logo"
 kind = "artwork"
 license = "MIT"
-url = "https://github.com/zfouts/openhop-meshlens-plugin/blob/main/docs/logo.png"
+url = "https://github.com/texasmesh/openhop-meshlens-plugin/blob/main/docs/logo.png"
 notes = "ui/icon.png and docs/logo.png. Provided by the project owner; part of this project, under its license."
 
 [[bundled]]
 name = "Mesh Lens channel name list"
 kind = "data"
 license = "MIT"
-url = "https://github.com/zfouts/openhop-meshlens-plugin/blob/main/meshlens/data/channel_names.txt"
+url = "https://github.com/texasmesh/openhop-meshlens-plugin/blob/main/meshlens/data/channel_names.txt"
 notes = "meshlens/data/channel_names.txt and the table made from it (channel_table.json): about 7,300 hashtag channel names Mesh Lens tries against the channel hashes it hears. Written for this project (mesh, radio, community, emergency and ham terms, US states and postal codes, common words, in common casings); not copied from any other project's list. City names and their ranking are US Census Bureau population facts (public domain). Part of this project, under its license."
 
 [[bundled]]
 name = "Mesh Lens compound-name tokens"
 kind = "data"
 license = "MIT"
-url = "https://github.com/zfouts/openhop-meshlens-plugin/blob/main/meshlens/data/tokens.txt"
+url = "https://github.com/texasmesh/openhop-meshlens-plugin/blob/main/meshlens/data/tokens.txt"
 notes = "meshlens/data/tokens.txt: place abbreviations, US postal state codes and mesh words that Mesh Lens combines into compound channel names. Written for this project; not copied from any other project's list. Part of this project, under its license."
 
 [[bundled]]
 name = "Dictionary (Webster's Second International, 1934)"
 kind = "data"
 license = "public domain"
-url = "https://github.com/zfouts/openhop-meshlens-plugin/blob/main/docs/ATTRIBUTION.md#dictionary"
+url = "https://github.com/texasmesh/openhop-meshlens-plugin/blob/main/docs/ATTRIBUTION.md#dictionary"
 notes = "meshlens/data/words.txt.gz, about 234,000 words Mesh Lens tries as channel names. Derived at build time from the web2 word list of Webster's Second International Dictionary (1934; its README says the copyright has lapsed) and the BSD propernames list of common given names, both from /usr/share/dict on macOS. Only the derived, lowercased and hash-filed file ships."
 
 [[acknowledgements]]
@@ -100,11 +100,11 @@ url = "https://github.com/openhop-dev"
 
 [[acknowledgements]]
 text = "openhop-plugin-starter, the template Mesh Lens was made from."
-url = "https://github.com/zfouts/openhop-plugin-starter"
+url = "https://github.com/texasmesh/openhop-plugin-starter"
 
 [[acknowledgements]]
 text = "OpenBot, whose page and service patterns Mesh Lens follows."
-url = "https://github.com/zfouts/openhop-openbot-plugin"
+url = "https://github.com/texasmesh/openhop-openbot-plugin"
 
 [disclaimer]
 text = "Mesh Lens is open-source software under the MIT license, provided as is, with no warranty, and we aren't responsible for what happens when you run it. We test it and run it ourselves, but we're human: mistakes happen, and any software can have bugs or security holes nobody has found yet. openHop plugins aren't sandboxed. They run with your repeater's full permissions, so do your own checks before you install anything. If you install plugins from a catalogue, whoever controls it decides what your repeater installs, so only use one run by someone you trust. We're not affiliated with or endorsed by the openHop project."

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openhop-meshlens-plugin"
-version = "1.1.1"
+version = "1.1.2"
 description = "Receive-only mesh observatory for openHop repeaters: new nodes, census history, hop-hash collisions, a node map, public channels and regions"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -18,7 +18,7 @@ dependencies = [
 dev = ["pytest>=8.2.0", "pytest-asyncio>=0.23.0", "ruff>=0.6.0", "build>=1.2"]
 
 [project.urls]
-Homepage = "https://github.com/zfouts/openhop-meshlens-plugin"
+Homepage = "https://github.com/texasmesh/openhop-meshlens-plugin"
 
 [project.scripts]
 openhop-meshlens = "meshlens.main:main"
@@ -44,7 +44,7 @@ meshlens = ["data/*"]
 
 # Read by scripts/catalogue_entry.py for the openHop plugin catalogue entry.
 [tool.openhop-starter]
-repository = "zfouts/openhop-meshlens-plugin"
+repository = "texasmesh/openhop-meshlens-plugin"
 category = "monitoring"
 tags = ["observatory", "channels", "regions", "map", "census", "receive-only"]
 logo = "ui/icon.png"
