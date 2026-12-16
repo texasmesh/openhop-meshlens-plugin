@@ -59,6 +59,9 @@ jobs:
       - name: Run tests
         run: python -m pytest -q
 
+      - name: Check published docs (docs/site.json)
+        run: python scripts/check_site_docs.py
+
       # The channel name table must be what channel_names.txt generates. The dictionary
       # (words.txt.gz) is built from /usr/share/dict, which runners don't have, so --check
       # verifies the committed file on its own (format, hash bytes, valid and unique words,
