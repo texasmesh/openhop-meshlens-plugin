@@ -19,8 +19,8 @@ It needs openHop Repeater 1.1.4 or newer, and it needs an openHop API token. Rea
 
 Either:
 
-- Install **Mesh Lens** from the [openCatalog plugin](https://github.com/zfouts/openhop-opencatalog-plugin), which reads the [zfouts/opencatalog](https://github.com/zfouts/opencatalog) catalogue; or
-- Download `openhop_meshlens_plugin-<version>-py3-none-any.whl` from the [Releases page](https://github.com/zfouts/openhop-meshlens-plugin/releases) and upload it with **Install** on the repeater's **Plugins** page.
+- Install **Mesh Lens** from the [openCatalog plugin](https://github.com/texasmesh/openhop-opencatalog-plugin), which reads the [texasmesh/opencatalog](https://github.com/texasmesh/opencatalog) catalogue; or
+- Download `openhop_meshlens_plugin-<version>-py3-none-any.whl` from the [Releases page](https://github.com/texasmesh/openhop-meshlens-plugin/releases) and upload it with **Install** on the repeater's **Plugins** page.
 
 Then enable **Mesh Lens**, open its page, go to **Settings** and choose **Connect to openHop**.
 
@@ -42,7 +42,7 @@ pytest
 
 The design and threat-model notes are in [docs/DESIGN.md](docs/DESIGN.md) (each revision overrides the ones above it). openHop plugin facts are in [docs/GUIDE.md](docs/GUIDE.md), and [docs/CATALOGUE.md](docs/CATALOGUE.md) covers listing a release in a catalogue.
 
-Mesh Lens is built from [openhop-plugin-starter](https://github.com/zfouts/openhop-plugin-starter).
+Mesh Lens is built from [openhop-plugin-starter](https://github.com/texasmesh/openhop-plugin-starter).
 
 ## License
 

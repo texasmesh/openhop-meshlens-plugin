@@ -36,10 +36,10 @@ Referer, which is why the tiles send the page's origin.
 
 Mesh Lens depends on [openhop-core](https://pypi.org/project/openhop-core/)
 (MIT), which openHop Repeater already installs, for MeshCore channel
-decryption, and bundles [meshkit](https://github.com/zfouts/openhop-meshkit)
+decryption, and bundles [meshkit](https://github.com/texasmesh/openhop-meshkit)
 (MIT) inside its own package. The full list of what ships, with versions and licenses, is
 in the SBOM (`sbom.cdx.json`, CycloneDX) attached to each
-[release](https://github.com/zfouts/openhop-meshlens-plugin/releases) and
+[release](https://github.com/texasmesh/openhop-meshlens-plugin/releases) and
 summarised on the About tab.
 
 Mesh Lens reads [MeshCore](https://github.com/meshcore-dev/MeshCore) adverts
@@ -113,9 +113,9 @@ sources.
   whose adverts, node types and hop hashes Mesh Lens reads.
 - [openHop Repeater](https://github.com/openhop-dev), whose API Mesh Lens
   reads. Mesh Lens is one of its plugins.
-- [openhop-plugin-starter](https://github.com/zfouts/openhop-plugin-starter),
+- [openhop-plugin-starter](https://github.com/texasmesh/openhop-plugin-starter),
   the template Mesh Lens was made from.
-- [OpenBot](https://github.com/zfouts/openhop-openbot-plugin), whose page and
+- [OpenBot](https://github.com/texasmesh/openhop-openbot-plugin), whose page and
   service patterns Mesh Lens follows.
 
 ## Disclaimer

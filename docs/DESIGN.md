@@ -4,7 +4,7 @@ Mesh Lens is a receive-only openHop Repeater plugin that shows what the repeater
 radio has heard about the mesh. It never transmits and runs no companion. It reads
 openHop's own stored data through openHop's HTTP API with an API token.
 
-Repo: `zfouts/openhop-meshlens-plugin` (made from `openhop-plugin-starter`), plugin id
+Repo: `texasmesh/openhop-meshlens-plugin` (made from `openhop-plugin-starter`), plugin id
 `meshlens`. 1.0 has four features; Channel Discovery, Region Inspector, Packet Inspector
 and Etiquette Coach come in 1.1 and later.
 
