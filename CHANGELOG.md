@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.3
 
 - **Channels:** MeshCore's default Public channel (hash byte `?11`) is now named "Public". Its key is fixed rather than derived from a hashtag, so the name search could never find it. Mesh Lens now tries that key like a built-in name, and existing installs check it against retained packets on the next retest.
 
