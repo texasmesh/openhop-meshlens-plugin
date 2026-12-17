@@ -64,6 +64,12 @@ async def test_public_channel_is_named_by_its_fixed_key(openhop, openhop_http):
     pub = entry(runtime(openhop), h="11")
     assert (pub["name"], pub["state"], pub["source"]) == ("Public", "confirmed", "builtin")
     assert pub["packets_24h"] == 2
+    assert await run_cmd(service, "hide", {"name": "Public"}, suffix="a") == {
+        "ok": True, "result": {"name": "Public", "hidden": True}}
+    assert entry(runtime(openhop), h="11")["hidden"] is True
+    assert await run_cmd(service, "reveal", {"name": "Public"}, suffix="b") == {
+        "ok": True, "result": {"name": "Public", "revealed": True}}
+    assert entry(runtime(openhop), h="11")["name"] == "Public"
 
 
 async def test_builtin_name_is_confirmed_by_two_packets_and_counted(openhop, openhop_http):
@@ -261,6 +267,9 @@ async def test_l2_hide_and_reveal_by_name_and_by_hash(openhop, openhop_http):
     ({"name": "#Bot"}, "unknown channel name"),  # N1: valid, just not known
     ({"name": "bot"}, "name must be # and 1-31 of A-Z, a-z, 0-9, _ or -"),
     ({"name": "#böt"}, "name must be # and 1-31 of A-Z, a-z, 0-9, _ or -"),
+    ({"name": []}, "name must be # and 1-31 of A-Z, a-z, 0-9, _ or -"),
+    ({"name": {}}, "name must be # and 1-31 of A-Z, a-z, 0-9, _ or -"),
+    ({"name": 11}, "name must be # and 1-31 of A-Z, a-z, 0-9, _ or -"),
     ({"other": 1}, "unknown args: other"),
 ])
 @pytest.mark.parametrize("action", ["hide", "reveal"])
