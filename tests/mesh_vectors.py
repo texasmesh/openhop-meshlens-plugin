@@ -18,10 +18,14 @@ def hashtag(name: str) -> bytes:
     return hashlib.sha256(name.encode("ascii")).digest()[:16]
 
 
+PUBLIC_KEY = bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")  # MeshCore's default channel
+
+
 def group_text(channel: str, sender: str, text: str, ts: int = 1765800000) -> bytes:
-    """A GRP_TXT payload on a hashtag channel, as a node sending to it would build it."""
+    """A GRP_TXT payload on a hashtag channel (or ``Public``), as a node would build it."""
+    secret = PUBLIC_KEY if channel == "Public" else hashtag(channel)
     packet = PacketBuilder.create_group_datagram(
-        channel, _IDENT, text, sender, [{"name": channel, "secret": hashtag(channel)}],
+        channel, _IDENT, text, sender, [{"name": channel, "secret": secret}],
         timestamp=ts)
     return bytes(packet.get_payload())
 

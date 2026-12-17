@@ -56,6 +56,16 @@ def runtime_of(service):
 
 # ---------------------------------------------------------------------- channels
 
+async def test_public_channel_is_named_by_its_fixed_key(openhop, openhop_http):
+    assert hash_of("Public") == 0x11 == V.group_text("Public", "a", "b")[0]
+    openhop_http.packets = [gt("Public", "one", 600), gt("Public", "two", 500)]
+    service = await connected(openhop, openhop_http)
+    await service.poll()
+    pub = entry(runtime(openhop), h="11")
+    assert (pub["name"], pub["state"], pub["source"]) == ("Public", "confirmed", "builtin")
+    assert pub["packets_24h"] == 2
+
+
 async def test_builtin_name_is_confirmed_by_two_packets_and_counted(openhop, openhop_http):
     openhop_http.packets = [gt("#bot", "one", 600), gt("#bot", "two", 500),
                             V.row(5, bytes([0x99]) + os.urandom(40), NOW - 400)]
@@ -278,7 +288,7 @@ def test_l3_candidate_cap_evicts_harvested_oldest_first(tmp_path, monkeypatch):
     monkeypatch.setattr(S, "CANDIDATES_MAX", 12)
     store = Store(tmp_path / "s.db")
     store.set_channel_hasher(hash_of)
-    store.ensure_builtin_names(NOW)  # 7 builtins
+    store.ensure_builtin_names(NOW)  # the builtins
     store.add_operator_name("#mine", NOW)
     store.record_packets([], [], [], ["#old1", "#old2"], {}, NOW)
     # #old1 gets confirmed: confirmed harvested names go after candidates.
