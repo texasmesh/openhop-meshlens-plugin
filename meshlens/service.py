@@ -567,7 +567,8 @@ class Service:
             await asyncio.to_thread(fn, int(h, 16))
             return _ok({"hash": h, flag: True})
         name = args["name"]
-        if not valid_channel_name(name):
+        if type(name) is not str or (
+                not valid_channel_name(name) and name not in C.FIXED_KEY_CHANNELS):
             return _error(_CHANNEL_NAME_ERROR)
         fn = self.store.hide_name if action == "hide" else self.store.reveal_name
         if not await asyncio.to_thread(fn, name):

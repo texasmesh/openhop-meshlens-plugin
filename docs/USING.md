@@ -71,6 +71,8 @@ Mesh Lens tries names in this order, and labels each channel with where its name
 
 Mesh Lens never looks names up on the internet.
 
+MeshCore's default **Public** channel isn't a hashtag channel: its key is fixed and well known, not derived from a name, so no name search could find it. Mesh Lens knows that key and shows its hash byte, `?11`, as **Public** once two packets decrypt under it. A hashtag channel whose hash byte is also `11` is counted in the same row.
+
 ## Settings
 
 | Setting | Default | Meaning |

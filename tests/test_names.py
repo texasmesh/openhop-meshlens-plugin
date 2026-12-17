@@ -249,10 +249,11 @@ def test_n5_found_names_are_evicted_like_harvested_ones(tmp_path, monkeypatch):
     """L3 stays meaningful: list, region and search rows count towards CANDIDATES_MAX and
     go before built-in and operator names (candidates first, oldest first)."""
     import meshlens.store as S
-    monkeypatch.setattr(S, "CANDIDATES_MAX", 10)
+    cap = len(C.BUILTIN_CHANNELS) + 3  # the builtins, #mine, and room for two found names
+    monkeypatch.setattr(S, "CANDIDATES_MAX", cap)
     store = Store(tmp_path / "s.db")
     store.set_channel_hasher(hash_of)
-    store.ensure_builtin_names(NOW)  # 7
+    store.ensure_builtin_names(NOW)
     store.add_operator_name("#mine", NOW)
     store.confirm([("#Public", "%016x" % 1, NOW), ("#Public", "%016x" % 2, NOW)], NOW,
                   {"#Public": "list"})
@@ -260,7 +261,7 @@ def test_n5_found_names_are_evicted_like_harvested_ones(tmp_path, monkeypatch):
     store.confirm([("#tx", "%016x" % 4, NOW + 2)], NOW + 2, {"#tx": "region"})
     store.confirm([("#nosrc", "%016x" % 5, NOW + 3)], NOW + 3)  # unknown, no source: dropped
     names = {n["name"]: n for n in store.channel_rows(NOW, 1)["names"]}
-    assert len(names) == 10 and "#ab" not in names and "#nosrc" not in names
+    assert len(names) == cap and "#ab" not in names and "#nosrc" not in names
     assert names["#Public"]["state"] == "confirmed" and names["#tx"]["source"] == "region"
     assert {"#mine", *C.BUILTIN_CHANNELS} <= set(names)
 

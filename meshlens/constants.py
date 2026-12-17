@@ -55,7 +55,11 @@ MAILBOX_RESULT_TTL_S = 300.0
 # ---- Channels and Regions (DESIGN.md Revisions 3-4) ----
 PAYLOAD_ADVERT, PAYLOAD_GRP_TXT = 4, 5
 ROUTE_TRANSPORT_FLOOD = 0
-BUILTIN_CHANNELS = ("#test", "#bot", "#emergency", "#weather", "#wardriving", "#general", "#local")
+# Channels whose key is fixed and well known rather than derived from a hashtag name.
+# MeshCore's default "Public" channel (hash byte 0x11) can never be found by trying names.
+FIXED_KEY_CHANNELS = {"Public": bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")}
+BUILTIN_CHANNELS = ("Public", "#test", "#bot", "#emergency", "#weather", "#wardriving",
+                    "#general", "#local")
 CHANNEL_NAME_RE = re.compile(r"^#[A-Za-z0-9_-]{1,31}$")       # N1 (was L2's lowercase)
 REGION_NAME_RE = re.compile(r"^#?[a-z0-9_-]{1,30}$")          # L6
 PACKET_HASH_RE = re.compile(r"^[0-9a-f]{16}$")                 # L7

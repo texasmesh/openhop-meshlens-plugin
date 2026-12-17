@@ -91,9 +91,16 @@ def region_list(scopes: Any, limit: int) -> list[str]:
     return out
 
 
+def channel_secret(name: str) -> bytes:
+    """The key of a fixed-key channel (``Public``) or of a valid hashtag channel name
+    (ValueError for anything else)."""
+    fixed = C.FIXED_KEY_CHANNELS.get(name)
+    return fixed if fixed is not None else channels.hashtag_secret(name)
+
+
 def hash_of(name: str) -> int:
-    """The channel hash byte of a valid hashtag channel name."""
-    return channels.channel_hash_byte(channels.hashtag_secret(name))
+    """The channel hash byte of a fixed-key channel or a valid hashtag channel name."""
+    return channels.channel_hash_byte(channel_secret(name))
 
 
 # ---------------------------------------------------------------- packet rows
@@ -197,7 +204,7 @@ class MeshPoller:
         if secret is None:
             if len(self._secrets) > 4 * C.CANDIDATES_MAX + self.table.count:
                 self._secrets.clear()
-            secret = self._secrets[name] = channels.hashtag_secret(name)
+            secret = self._secrets[name] = channel_secret(name)
         return secret
 
     def _hash(self, name: str) -> int:
