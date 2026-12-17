@@ -2,7 +2,7 @@
   "schema": 1,
   "name": "Mesh Lens",
   "id": "meshlens",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "repository": "texasmesh/openhop-meshlens-plugin",
   "summary": "Mesh Lens is a receive-only observatory for an openHop repeater: the nodes it hears, new ones as they appear, a daily census, hop-hash collisions, and a map of the nodes that advertise a position. It reads openHop's own API on this repeater and never transmits on the mesh.",
   "copyright": "Copyright (c) 2026 openhop-meshlens-plugin contributors",
@@ -190,6 +190,6 @@
   "sbom": {
     "format": "CycloneDX 1.5",
     "components": 12,
-    "url": "https://github.com/texasmesh/openhop-meshlens-plugin/releases/download/v1.1.2/sbom.cdx.json"
+    "url": "https://github.com/texasmesh/openhop-meshlens-plugin/releases/download/v1.1.3/sbom.cdx.json"
   }
 }
