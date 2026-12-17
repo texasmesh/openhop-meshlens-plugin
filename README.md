@@ -44,6 +44,10 @@ The design and threat-model notes are in [docs/DESIGN.md](docs/DESIGN.md) (each 
 
 Mesh Lens is built from [openhop-plugin-starter](https://github.com/texasmesh/openhop-plugin-starter).
 
+## Support
+
+If Mesh Lens is useful to you, you can [buy me a coffee](https://buymeacoffee.com/zfouts).
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
